@@ -2413,6 +2413,9 @@ onMounted(async () => {
   border-radius: 18px;
   width: 100%;
   max-width: 480px;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
   box-shadow: 0 20px 40px rgba(15, 23, 42, 0.15);
   overflow: hidden;
 }
@@ -2428,6 +2431,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   background: #FAFAFD;
+  flex-shrink: 0;
 }
 
 .modal-header-left {
@@ -2481,6 +2485,9 @@ onMounted(async () => {
 
 .modal-body {
   padding: 22px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
 }
 
 .modal-body.p-0 {
@@ -2737,6 +2744,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+  flex-shrink: 0;
 }
 
 .spinner-sm-red {
