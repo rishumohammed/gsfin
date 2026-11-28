@@ -176,66 +176,6 @@
           />
         </v-card>
       </v-col>
-
-      <!-- Signatory 2 (Right) -->
-      <v-col cols="12" md="6">
-        <v-card variant="outlined" class="rounded-xl pa-6 h-100">
-          <div class="d-flex align-center mb-4">
-            <v-avatar color="amber-darken-3" size="36" class="mr-3">
-              <v-icon color="white" size="18">mdi-draw</v-icon>
-            </v-avatar>
-            <div class="text-subtitle-1 font-weight-bold">Signatory 2 (Right Side)</div>
-          </div>
-
-          <!-- Image Preview -->
-          <div v-if="form.certificate_sig2_image" class="mb-4 d-flex align-center gap-4">
-            <img
-              :src="baseUrl + form.certificate_sig2_image"
-              alt="Signature 2 Preview"
-              style="max-height: 50px; max-width: 160px; object-fit: contain; border-bottom: 1px solid #aaa; padding-bottom: 4px;"
-            />
-            <div>
-              <div class="text-caption text-success font-weight-bold">✓ Signature uploaded</div>
-              <v-btn size="x-small" variant="text" color="error" @click="removeAsset('certificate_sig2_image')">Remove</v-btn>
-            </div>
-          </div>
-          <div v-else class="mb-4 pa-4 rounded-xl d-flex align-center justify-center" style="background:#f8f9fc; border:1px dashed rgba(0,0,0,0.12); min-height:60px;">
-            <div class="text-caption text-secondary">No signature image uploaded yet</div>
-          </div>
-
-          <v-file-input
-            v-model="sig2File"
-            accept="image/png,image/jpeg,image/svg+xml,image/webp"
-            label="Upload Signature 2 Image"
-            variant="outlined"
-            density="compact"
-            prepend-icon=""
-            prepend-inner-icon="mdi-upload"
-            hide-details
-            class="mb-3"
-          />
-          <v-btn color="amber-darken-3" variant="tonal" rounded="lg" size="small" :loading="uploading.certificate_sig2_image" @click="uploadAsset('certificate_sig2_image', sig2File)" class="text-none mb-4">
-            <v-icon start>mdi-cloud-upload</v-icon> Upload Signature 2
-          </v-btn>
-
-          <v-text-field
-            v-model="form.certificate_sig2_name"
-            label="Signatory 2 Name"
-            placeholder="e.g. Mr. Bins K Thomas"
-            variant="outlined"
-            density="compact"
-            class="mb-3"
-          />
-          <v-text-field
-            v-model="form.certificate_sig2_title"
-            label="Signatory 2 Designation / Title"
-            placeholder="e.g. Director of Academic &amp; Industrial Standards"
-            variant="outlined"
-            density="compact"
-            hide-details
-          />
-        </v-card>
-      </v-col>
     </v-row>
 
     <!-- Candidate Registration & Certification Dropdowns -->

@@ -37,32 +37,12 @@
               />
             </div>
 
-            <div class="form-group mb-4">
+            <div class="form-group mb-5">
               <label class="form-label">Signatory 1 Title (Left)</label>
               <input
                 v-model="config.certificate_sig1_title"
                 type="text"
                 placeholder="e.g. Chairman, Certification Governance Board"
-                class="form-input"
-              />
-            </div>
-
-            <div class="form-group mb-4">
-              <label class="form-label">Signatory 2 Name (Right)</label>
-              <input
-                v-model="config.certificate_sig2_name"
-                type="text"
-                placeholder="e.g. Mr. Bins K Thomas"
-                class="form-input"
-              />
-            </div>
-
-            <div class="form-group mb-5">
-              <label class="form-label">Signatory 2 Title (Right)</label>
-              <input
-                v-model="config.certificate_sig2_title"
-                type="text"
-                placeholder="e.g. Director of Academic &amp; Industrial Standards"
                 class="form-input"
               />
             </div>
