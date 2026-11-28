@@ -277,13 +277,11 @@ const baseUrl = computed(() => config.public.apiBase.replace('/api', ''));
 const certLogoFile = ref<any>(null);
 const certSealFile = ref<any>(null);
 const sig1File = ref<any>(null);
-const sig2File = ref<any>(null);
 
 const uploading = reactive<Record<string, boolean>>({
   certificate_logo: false,
   certificate_seal: false,
   certificate_sig1_image: false,
-  certificate_sig2_image: false,
 });
 
 const snackbar = ref(false);
@@ -299,8 +297,6 @@ if (!form.value.talent_hunt_courses) form.value.talent_hunt_courses = [];
 
 if (!form.value.certificate_sig1_name) form.value.certificate_sig1_name = 'Dr. Ameer Faisal';
 if (!form.value.certificate_sig1_title) form.value.certificate_sig1_title = 'Chairman, Certification Governance Board';
-if (!form.value.certificate_sig2_name) form.value.certificate_sig2_name = 'Mr. Bins K Thomas';
-if (!form.value.certificate_sig2_title) form.value.certificate_sig2_title = 'Director of Academic & Industrial Standards';
 
 async function uploadAsset(fieldName: string, fileRef: any) {
   const file = Array.isArray(fileRef) ? fileRef[0] : fileRef;
@@ -325,7 +321,6 @@ async function uploadAsset(fieldName: string, fileRef: any) {
     if (fieldName === 'certificate_logo') certLogoFile.value = null;
     if (fieldName === 'certificate_seal') certSealFile.value = null;
     if (fieldName === 'certificate_sig1_image') sig1File.value = null;
-    if (fieldName === 'certificate_sig2_image') sig2File.value = null;
 
     snackbarText.value = 'File uploaded successfully!';
     snackbarColor.value = 'success';

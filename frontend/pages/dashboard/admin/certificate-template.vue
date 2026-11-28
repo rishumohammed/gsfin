@@ -107,9 +107,6 @@ const config = ref<any>({
   certificate_sig1_image: '',
   certificate_sig1_name: '',
   certificate_sig1_title: '',
-  certificate_sig2_image: '',
-  certificate_sig2_name: '',
-  certificate_sig2_title: '',
 });
 
 const saving = ref(false);
@@ -124,7 +121,13 @@ onMounted(async () => {
   try {
     const res = await api.get('/admin/config');
     const data = res.data || res;
-    if (data && typeof data === 'object') {
+    if (Array.isArray(data)) {
+      const mapped: Record<string, any> = {};
+      data.forEach((item: any) => {
+        if (item && item.key) mapped[item.key] = item.value;
+      });
+      config.value = { ...config.value, ...mapped };
+    } else if (data && typeof data === 'object') {
       config.value = { ...config.value, ...data };
     }
   } catch (error) {
@@ -138,8 +141,6 @@ const saveConfig = async () => {
     await api.put('/admin/config', {
       certificate_sig1_name: config.value.certificate_sig1_name,
       certificate_sig1_title: config.value.certificate_sig1_title,
-      certificate_sig2_name: config.value.certificate_sig2_name,
-      certificate_sig2_title: config.value.certificate_sig2_title,
     });
     showToast('Signatory configuration saved successfully!');
   } catch (error) {
