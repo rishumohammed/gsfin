@@ -303,13 +303,30 @@ export class CertificateService {
              .text('GSFIN', cx - 24, cy - 8, { width: 48, align: 'center' });
           doc.fontSize(4.5).fillColor(MUTE).font('Helvetica-Bold')
              .text('VERIFIED', cx - 24, cy + 2, { width: 48, align: 'center', characterSpacing: 1 });
-          doc.fontSize(5).fillColor(RED).font('Helvetica')
-             .text('★ ★ ★', cx - 24, cy + 8, { width: 48, align: 'center' });
+
+          // Draw 3 crisp vector stars (avoids WinAnsi '& & &' glyph fallback)
+          const drawStar = (sx, sy, rOuter = 2.4, rInner = 1.0) => {
+            doc.save();
+            for (let p = 0; p < 10; p++) {
+              const r = p % 2 === 0 ? rOuter : rInner;
+              const angle = (Math.PI / 5) * p - Math.PI / 2;
+              const px = sx + r * Math.cos(angle);
+              const py = sy + r * Math.sin(angle);
+              if (p === 0) doc.moveTo(px, py);
+              else doc.lineTo(px, py);
+            }
+            doc.closePath().fill(RED);
+            doc.restore();
+          };
+          drawStar(cx - 9, cy + 12);
+          drawStar(cx, cy + 12);
+          drawStar(cx + 9, cy + 12);
         }
 
-        // Registry Data (Right)
+        // Registry Data (Right) — measure key & value widths explicitly to avoid PDFKit continued+align overlap
         const regX = 520;
         const regW = 268;
+        const rightEdge = regX + regW;
         let curY = 422;
         const regEntries = [
           ['DATE OF ISSUANCE', issueDateStr],
@@ -318,11 +335,14 @@ export class CertificateService {
           ['VERIFICATION', verifyUrlStr]
         ];
         for (const [k, v] of regEntries) {
-          doc.fontSize(8.5).fillColor(MUTE).font('Helvetica')
-             .text(`${k}  `, regX, curY, { width: regW, align: 'right', continued: true });
-          doc.fontSize(8.5).fillColor(INK).font('Helvetica-Bold')
-             .text(v);
-          curY += 14;
+          const keyText = `${k}  `;
+          doc.fontSize(8.5).font('Helvetica-Bold');
+          const valW = doc.widthOfString(v);
+          doc.fontSize(8.5).font('Helvetica');
+          const keyW = doc.widthOfString(keyText);
+          doc.fillColor(MUTE).font('Helvetica').text(keyText, rightEdge - valW - keyW, curY, { lineBreak: false });
+          doc.fillColor(INK).font('Helvetica-Bold').text(v, rightEdge - valW, curY, { lineBreak: false });
+          curY += 15;
         }
 
         // 6. Bottom Security Tag Bar
