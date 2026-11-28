@@ -62,6 +62,9 @@ export class CertificateService {
       if (map.certificate_sig2_image) config.sig2ImageAbsPath = resolveAbsPath(map.certificate_sig2_image);
       if (map.certificate_sig2_name !== undefined) config.sig2Name = map.certificate_sig2_name;
       if (map.certificate_sig2_title !== undefined) config.sig2Title = map.certificate_sig2_title;
+      if (map.certificate_default_center !== undefined && map.certificate_default_center !== '') config.defaultCenter = map.certificate_default_center;
+      if (map.certificate_validity_years !== undefined && map.certificate_validity_years !== '') config.validityYears = map.certificate_validity_years;
+      if (map.certificate_verify_base_url !== undefined && map.certificate_verify_base_url !== '') config.verifyBaseUrl = map.certificate_verify_base_url;
     } catch (_) { /* ignore config fetch failure fallback to defaults */ }
 
     // Fallback logo if not configured
@@ -133,16 +136,19 @@ export class CertificateService {
       ? issueDateObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
       : '24 October 2026';
 
+    const validityYears = Math.max(1, Number(config.validityYears) || 3);
     const validThroughObj = new Date(issueDateObj);
-    validThroughObj.setFullYear(validThroughObj.getFullYear() + 3);
+    validThroughObj.setFullYear(validThroughObj.getFullYear() + validityYears);
     validThroughObj.setDate(validThroughObj.getDate() - 1);
     const validThroughStr = !isNaN(validThroughObj.getTime())
       ? validThroughObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
       : '23 October 2029';
 
-    const centerNameStr = opts.centerName || 'London Academy of Food Safety';
+    const centerNameStr = opts.centerName || config.defaultCenter || 'London Academy of Food Safety';
     const cleanCertSuffix = certNo.replace(/[^a-zA-Z0-9]/g, '').slice(-4) || '0842';
-    const verifyUrlStr = opts.verifyUrl || `verify.gsfin.org/c/${cleanCertSuffix}`;
+    const verifyBase = (config.verifyBaseUrl || 'verify.gsfin.org/c/').replace(/^https?:\/\//, '');
+    const normalizedVerifyBase = verifyBase.endsWith('/') || verifyBase.endsWith('=') ? verifyBase : `${verifyBase}/`;
+    const verifyUrlStr = opts.verifyUrl || `${normalizedVerifyBase}${cleanCertSuffix}`;
     const docRefStr = `GSFIN-CX-${cleanCertSuffix}-A`;
     const secHashStr = 'e4a8…7c19';
     const sigNameStr = config.sig1Name || 'A. Al-Mansoor';

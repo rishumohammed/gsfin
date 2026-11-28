@@ -47,6 +47,43 @@
               />
             </div>
 
+            <div class="section-divider">
+              <span>Registry &amp; Validity Details (Right)</span>
+            </div>
+
+            <div class="form-group mb-4">
+              <label class="form-label">Default Accredited Center</label>
+              <input
+                v-model="config.certificate_default_center"
+                type="text"
+                placeholder="e.g. London Academy of Food Safety"
+                class="form-input"
+              />
+              <span class="field-hint">Shown when certificate is issued directly (not via a Partner Center).</span>
+            </div>
+
+            <div class="form-group mb-4">
+              <label class="form-label">Certificate Validity (Years)</label>
+              <input
+                v-model.number="config.certificate_validity_years"
+                type="number"
+                min="1"
+                max="20"
+                placeholder="3"
+                class="form-input"
+              />
+            </div>
+
+            <div class="form-group mb-5">
+              <label class="form-label">Verification URL Base</label>
+              <input
+                v-model="config.certificate_verify_base_url"
+                type="text"
+                placeholder="e.g. verify.gsfin.org/c/"
+                class="form-input"
+              />
+            </div>
+
             <button
               class="btn-red w-full mb-3"
               :disabled="saving"
@@ -54,7 +91,7 @@
             >
               <span v-if="saving" class="spinner-sm-white"></span>
               <i v-else class="mdi mdi-content-save-outline"></i>
-              <span>Save Signatory Configuration</span>
+              <span>Save Configuration</span>
             </button>
 
             <NuxtLink
@@ -78,7 +115,13 @@
           </div>
 
           <div class="preview-frame flex-1 flex items-center justify-center">
-            <CertificatePreview :config="config" />
+            <CertificatePreview
+              :config="config"
+              :center-name="config.certificate_default_center || 'London Academy of Food Safety'"
+              :issue-date="previewIssueDate"
+              :valid-until="previewValidUntil"
+              :verify-url="previewVerifyUrl"
+            />
           </div>
         </div>
       </div>
@@ -94,7 +137,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useApi } from '@/composables/useApi';
 import CertificatePreview from '@/components/CertificatePreview.vue';
 
@@ -107,6 +150,23 @@ const config = ref<any>({
   certificate_sig1_image: '',
   certificate_sig1_name: '',
   certificate_sig1_title: '',
+  certificate_default_center: 'London Academy of Food Safety',
+  certificate_validity_years: 3,
+  certificate_verify_base_url: 'verify.gsfin.org/c/',
+});
+
+const previewIssueDate = computed(() => new Date());
+const previewValidUntil = computed(() => {
+  const years = Math.max(1, Number(config.value.certificate_validity_years) || 3);
+  const d = new Date(previewIssueDate.value);
+  d.setFullYear(d.getFullYear() + years);
+  d.setDate(d.getDate() - 1);
+  return d;
+});
+const previewVerifyUrl = computed(() => {
+  const base = String(config.value.certificate_verify_base_url || 'verify.gsfin.org/c/').replace(/^https?:\/\//, '');
+  const normalized = base.endsWith('/') || base.endsWith('=') ? base : `${base}/`;
+  return `${normalized}0842`;
 });
 
 const saving = ref(false);
@@ -141,8 +201,11 @@ const saveConfig = async () => {
     await api.put('/admin/config', {
       certificate_sig1_name: config.value.certificate_sig1_name,
       certificate_sig1_title: config.value.certificate_sig1_title,
+      certificate_default_center: config.value.certificate_default_center,
+      certificate_validity_years: config.value.certificate_validity_years,
+      certificate_verify_base_url: config.value.certificate_verify_base_url,
     });
-    showToast('Signatory configuration saved successfully!');
+    showToast('Certificate template configuration saved successfully!');
   } catch (error) {
     showToast('Failed to save configuration', 'error');
   } finally {
@@ -286,6 +349,18 @@ const saveConfig = async () => {
 
 .form-group { display: flex; flex-direction: column; }
 .form-label { font-size: 0.82rem; font-weight: 600; color: #334155; margin-bottom: 8px; }
+.field-hint { font-size: 0.72rem; color: #64748B; margin-top: 5px; display: block; }
+.section-divider {
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  padding-top: 16px;
+  margin-top: 4px;
+  margin-bottom: 14px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748B;
+}
 
 .form-input {
   width: 100%;
