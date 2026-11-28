@@ -357,14 +357,14 @@ async function captureCurrentPosePhoto() {
     }
 
     const video = videoEl.value;
-    const scale = Math.min(1, 400 / (video.videoWidth || 640));
+    const scale = Math.min(1, 320 / (video.videoWidth || 640));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round((video.videoWidth || 640) * scale);
     canvas.height = Math.round((video.videoHeight || 480) * scale);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
 
     const idx = currentPoseIndex.value;
     capturedPhotos.value[idx] = {
@@ -414,7 +414,7 @@ async function submitEnrollment() {
     enrollSuccess.value = true;
     stopCamera();
   } catch (err: any) {
-    submitError.value = err.response?.data?.message || 'Failed to submit face enrollment. Please try again.';
+    submitError.value = err.response?.data?.message || err.message || 'Failed to submit face enrollment. Please try again.';
   } finally {
     submitting.value = false;
   }
