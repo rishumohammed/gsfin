@@ -104,7 +104,7 @@ const handleLogin = async () => {
   error.value = '';
   try {
     await authStore.login({ email: email.value, password: password.value });
-    navigateTo('/dashboard');
+    await navigateTo('/dashboard', { external: true });
   } catch (err: any) {
     if (err.code === 'ERR_NETWORK') {
       error.value = 'Cannot connect to server. Please check network connection.';

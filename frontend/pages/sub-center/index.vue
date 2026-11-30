@@ -1878,15 +1878,15 @@ async function fetchWallet() {
   }
 }
 
-async function fetchStudents() {
-  loadingStudents.value = true;
+async function fetchStudents(silent = false) {
+  if (!silent) loadingStudents.value = true;
   try {
     const { data } = await api.get('/sub-center/students');
-    students.value = data;
+    students.value = Array.isArray(data) ? data : [];
   } catch (err) {
     console.error(err);
   } finally {
-    loadingStudents.value = false;
+    if (!silent) loadingStudents.value = false;
   }
 }
 
@@ -2080,7 +2080,11 @@ async function confirmDeleteStudent(item: any) {
   try {
     await api.delete(`/sub-center/students/${item.id}`);
     students.value = (students.value || []).filter((s: any) => s.id !== item.id);
-    await fetchStudents();
+    const maxPage = Math.max(1, Math.ceil(filteredModalStudents.value.length / studentPerPage.value));
+    if (studentPage.value > maxPage) {
+      studentPage.value = maxPage;
+    }
+    await fetchStudents(true);
     alert(`Student "${item.name}" was successfully deleted.`);
   } catch (err: any) {
     alert(err.response?.data?.message || err.message || 'Failed to delete student');

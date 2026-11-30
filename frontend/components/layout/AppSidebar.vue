@@ -12,12 +12,12 @@
     <div class="nav-content custom-scrollbar pt-3 pb-12">
       <div v-for="section in navStore.sections" :key="section" class="nav-section mb-4">
         <v-fade-transition>
-          <div v-if="!navStore.isCollapsed && section" class="section-label px-4 mb-1.5">
+          <div v-if="!navStore.isCollapsed && section" class="section-label mb-1.5">
             {{ section }}
           </div>
         </v-fade-transition>
 
-        <v-list density="compact" nav class="pa-0 px-2.5">
+        <v-list density="compact" nav class="pa-0 sidebar-nav-list">
           <v-list-item
             v-for="item in navStore.filteredNavItems.filter(i => (i.section || '') === section)"
             :key="item.label + (item.route || '')"
@@ -172,9 +172,15 @@ watch(
   z-index: 1000 !important;
   display: flex !important;
   flex-direction: column !important;
-  height: calc(100vh - var(--v-layout-top, 56px)) !important;
-  max-height: calc(100vh - var(--v-layout-top, 56px)) !important;
+  top: 56px !important;
+  left: 0 !important;
+  height: calc(100vh - 56px) !important;
+  max-height: calc(100vh - 56px) !important;
   bottom: 0 !important;
+}
+
+.sidebar-nav-list {
+  padding: 0 10px !important;
 }
 
 :deep(.v-navigation-drawer__content) {
