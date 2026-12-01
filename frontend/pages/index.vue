@@ -506,8 +506,93 @@
       </div>
     </section>
 
-    <!-- ================== SECTION 5: HOW IT WORKS ================== -->
-    <section class="s" id="process">
+    <!-- ================== SECTION 5: CPD CERTIFICATION PROVIDER ================== -->
+    <section class="s" id="cpd">
+      <div class="w" style="max-width: 960px;">
+        <div class="section-head" style="text-align: center; margin: 0 auto 36px;">
+          <div class="eyebrow" style="justify-content: center;">
+            <span class="eyebrow-line"></span>Continuing Professional Development
+          </div>
+          <h2>CPD Certification Provider</h2>
+          <p>GSFIN is an official Continuing Professional Development (CPD) certification provider supporting verified career progression and UK Qualifications recognition.</p>
+        </div>
+
+        <div class="cpd-card">
+          <div class="cpd-grid">
+            <div class="cpd-logo-showcase">
+              <div class="cpd-logo-frame">
+                <img
+                  src="/assets/images/cpd-logo.png"
+                  alt="Continuing Professional Development - Check CPD Cert UK Qualifications"
+                  class="cpd-logo-img"
+                />
+              </div>
+              <div class="cpd-seal-caption">
+                <span class="cpd-seal-title">Check CPD Cert</span>
+                <span class="cpd-seal-sub">UK Qualifications Registry</span>
+              </div>
+            </div>
+
+            <div class="cpd-content">
+              <span class="cpd-badge">
+                <span class="cpd-dot"></span>
+                Accredited CPD Provider
+              </span>
+              <h3>Recognized CPD Certification &amp; Verification</h3>
+              <p>As a recognized CPD certification provider, GSFIN issues Continuing Professional Development credentials that demonstrate ongoing competence, industry compliance, and commitment to professional excellence.</p>
+
+              <ul class="portal-features">
+                <li>
+                  <svg width="18" height="18" viewBox="0 0 24 24">
+                    <use href="#v-award" />
+                  </svg>
+                  <span>Structured CPD certification aligned with UK Qualifications standards</span>
+                </li>
+                <li>
+                  <svg width="18" height="18" viewBox="0 0 24 24">
+                    <use href="#v-checklist" />
+                  </svg>
+                  <span>Supports ongoing competence and 3-year recertification cycles</span>
+                </li>
+                <li>
+                  <svg width="18" height="18" viewBox="0 0 24 24">
+                    <use href="#v-shield-check" />
+                  </svg>
+                  <span>Independent online verification of CPD certificates at Check CPD Cert</span>
+                </li>
+              </ul>
+
+              <div style="margin-top: 24px;">
+                <a
+                  class="btn p lg"
+                  href="https://checkcpdcert.uk/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>Verify CPD Certificate</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <path d="M7 17L17 7M17 7H7M17 7V17" />
+                  </svg>
+                </a>
+              </div>
+
+              <div class="portal-meta-note">
+                <svg width="15" height="15" viewBox="0 0 24 24">
+                  <use href="#v-globe" />
+                </svg>
+                <span>
+                  Verify your CPD certificate at:
+                  <a href="https://checkcpdcert.uk/" target="_blank" rel="noopener noreferrer">https://checkcpdcert.uk/</a>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================== SECTION 6: HOW IT WORKS ================== -->
+    <section class="s alt bordered" id="process">
       <div class="w">
         <div class="section-head">
           <div class="eyebrow"><span class="eyebrow-line"></span>Step-by-Step Guide</div>
@@ -584,8 +669,9 @@
         </div>
       </div>
     </section>
-    <!-- ================== SECTION 6: VERIFY CERTIFICATE ================== -->
-    <section class="s alt bordered" id="verify">
+
+    <!-- ================== SECTION 7: VERIFY CERTIFICATE ================== -->
+    <section class="s" id="verify">
       <div class="w" style="max-width: 960px;">
         <div class="section-head" style="text-align: center; margin: 0 auto 36px;">
           <div class="eyebrow" style="justify-content: center;"><span class="eyebrow-line"></span>Official Registry
@@ -666,8 +752,8 @@
       </div>
     </section>
 
-    <!-- ================== SECTION 7: CENTER ACCREDITATION & LEAD FORM ================== -->
-    <section class="s bordered" id="leads">
+    <!-- ================== SECTION 8: CENTER ACCREDITATION & LEAD FORM ================== -->
+    <section class="s alt bordered" id="leads">
       <div class="w" style="max-width: 720px;">
         <div class="home-partner-card">
           <div v-if="!homeLeadSuccess" class="partner-card-body">
@@ -876,7 +962,7 @@ function toggleTheme() {
 const mobileNavOpen = ref(false);
 const showBackToTop = ref(false);
 const activeSection = ref('hero');
-const sectionIds = ['hero', 'pillars', 'about', 'schemes', 'process', 'verify', 'leads'];
+const sectionIds = ['hero', 'pillars', 'about', 'schemes', 'cpd', 'process', 'verify', 'leads'];
 
 function onScroll() {
   if (!process.client) return;
@@ -1341,6 +1427,143 @@ onUnmounted(() => {
 
 <style>
 @import '~/assets/css/landing.css';
+
+/* ── CPD Certification Provider Section ── */
+.cpd-card {
+  background: var(--surf, #FFFFFF);
+  border: 1px solid var(--bd, rgba(15, 23, 42, 0.08));
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: var(--card-shadow);
+  transition: all 0.3s ease;
+}
+
+.cpd-card:hover {
+  box-shadow: 0 24px 50px -12px rgba(15, 23, 42, 0.12);
+  border-color: rgba(227, 27, 35, 0.25);
+}
+
+.cpd-grid {
+  display: grid;
+  grid-template-columns: 0.85fr 1.25fr;
+  align-items: center;
+  gap: 40px;
+  padding: 44px;
+}
+
+.cpd-logo-showcase {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 32px 24px;
+  border-radius: 20px;
+  background: var(--bg-alt, #F8FAFC);
+  border: 1px solid var(--bd, rgba(15, 23, 42, 0.08));
+}
+
+.cpd-logo-frame {
+  width: 220px;
+  height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(212, 175, 55, 0.12) 0%, transparent 72%);
+  margin-bottom: 18px;
+}
+
+.cpd-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 10px 22px rgba(15, 23, 42, 0.14));
+  transition: transform 0.35s ease;
+}
+
+.cpd-card:hover .cpd-logo-img {
+  transform: scale(1.03);
+}
+
+.cpd-seal-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cpd-seal-title {
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--tx, #0F172A);
+}
+
+.cpd-seal-sub {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--mu, #64748B);
+}
+
+.cpd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #E31B23;
+  background: rgba(227, 27, 35, 0.08);
+  border: 1px solid rgba(227, 27, 35, 0.25);
+  padding: 5px 13px;
+  border-radius: 9999px;
+  margin-bottom: 16px;
+}
+
+.cpd-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #E31B23;
+  box-shadow: 0 0 6px rgba(227, 27, 35, 0.5);
+}
+
+.cpd-content h3 {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--tx, #0F172A);
+  margin-bottom: 12px;
+  line-height: 1.25;
+}
+
+.cpd-content p {
+  color: var(--tx-sec, #475569);
+  font-size: 15px;
+  line-height: 1.65;
+  margin-bottom: 22px;
+}
+
+@media (max-width: 1024px) {
+  .cpd-grid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding: 32px;
+  }
+}
+
+@media (max-width: 768px) {
+  .cpd-grid {
+    padding: 24px 18px;
+  }
+
+  .cpd-logo-frame {
+    width: 185px;
+    height: 185px;
+  }
+}
 
 /* ── Home Page Partner Form (Matching Qualification Page Style) ── */
 .home-partner-card {
