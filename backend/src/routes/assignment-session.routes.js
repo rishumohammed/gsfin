@@ -18,7 +18,7 @@ router.get('/:assignmentId/details', async (req, res) => {
         `SELECT ea.*, 
                 COALESCE(e.name, pe.name, 'Certification Exam') as exam_name, 
                 COALESCE(e.description, pe.description, 'GSFIN Standard Certification Examination') as exam_description, 
-                COALESCE(e.duration_minutes, 60) as duration_minutes, 
+                COALESCE(pe.duration_minutes, e.duration_minutes, 60) as duration_minutes, 
                 COALESCE(b.enable_certificate, e.enable_certificate, pe.enable_certificate, 1) as enable_certificate,
                 COALESCE(b.enable_proctoring, e.enable_proctoring, pe.enable_proctoring, 0) as enable_proctoring,
                 s.id as student_id, s.name as student_name, s.email as student_email,
@@ -41,7 +41,7 @@ router.get('/:assignmentId/details', async (req, res) => {
         `SELECT ea.*, 
                 COALESCE(e.name, pe.name, 'Certification Exam') as exam_name, 
                 COALESCE(e.description, pe.description, 'GSFIN Standard Certification Examination') as exam_description, 
-                COALESCE(e.duration_minutes, 60) as duration_minutes, 
+                COALESCE(pe.duration_minutes, e.duration_minutes, 60) as duration_minutes, 
                 COALESCE(b.enable_certificate, e.enable_certificate, pe.enable_certificate, 1) as enable_certificate,
                 COALESCE(pe.enable_proctoring, 0) as enable_proctoring,
                 s.id as student_id, s.name as student_name, s.email as student_email,
@@ -524,80 +524,133 @@ router.post('/:assignmentId/submit', async (req, res) => {
     let answeredQuestionsCount = 0;
     let correctCount = 0;
 
-    // Evaluate answers against question bank if answers map provided
-    if (answers && typeof answers === 'object') {
-      const qIds = Object.keys(answers);
-      answeredQuestionsCount = qIds.length;
+    // Evaluate answers against question bank
+    const answerMap = (answers && typeof answers === 'object') ? answers : {};
+    const qIds = Object.keys(answerMap);
+    answeredQuestionsCount = qIds.filter(
+      id => answerMap[id] !== undefined && answerMap[id] !== null && answerMap[id] !== ''
+    ).length;
 
-      if (qIds.length > 0) {
-        // Also check if attempt has assigned_question_ids recorded
-        let evalQuestionIds = qIds;
-        try {
-          const [attRows] = await pool.query(
-            `SELECT assigned_question_ids FROM exam_attempts WHERE id = ?`,
-            [attempt_id]
-          );
-          if (attRows.length > 0 && attRows[0].assigned_question_ids) {
-            const recorded = typeof attRows[0].assigned_question_ids === 'string' 
-              ? JSON.parse(attRows[0].assigned_question_ids) 
-              : attRows[0].assigned_question_ids;
-            if (Array.isArray(recorded) && recorded.length > 0) {
-              evalQuestionIds = Array.from(new Set([...recorded, ...qIds]));
-            }
-          }
-        } catch (_) {}
+    // Fetch assigned_question_ids from attempt so unanswered questions are included in totalMarks
+    let evalQuestionIds = [...qIds];
+    try {
+      const [attRows] = await pool.query(
+        `SELECT assigned_question_ids FROM exam_attempts WHERE id = ?`,
+        [attempt_id]
+      );
+      if (attRows.length > 0 && attRows[0].assigned_question_ids) {
+        const recorded = typeof attRows[0].assigned_question_ids === 'string'
+          ? JSON.parse(attRows[0].assigned_question_ids)
+          : attRows[0].assigned_question_ids;
+        if (Array.isArray(recorded) && recorded.length > 0) {
+          evalQuestionIds = Array.from(new Set([...recorded, ...qIds]));
+        }
+      }
+    } catch (_) {}
 
-        totalQuestionsCount = evalQuestionIds.length;
+    if (evalQuestionIds.length > 0) {
+      totalQuestionsCount = evalQuestionIds.length;
 
-        const placeholders = evalQuestionIds.map(() => '?').join(',');
-        const [bankRows] = await pool.query(
-          `SELECT id, correct_answer, options_json, marks FROM public_exam_questions WHERE id IN (${placeholders})`,
-          evalQuestionIds
+      // Resolve exam passing & negative-marking rules from public_exams
+      let passPercentage = 0;
+      let passingMarks = 0;
+      let negativeMarking = 0;
+      try {
+        const [assignRows] = await pool.query(
+          `SELECT ea.exam_id, COALESCE(e.name, pe.name) as exam_name
+           FROM exam_assignments ea
+           LEFT JOIN exams e ON ea.exam_id = e.id
+           LEFT JOIN public_exams pe ON ea.exam_id = pe.id
+           WHERE ea.id = ?`,
+          [assignmentId]
         );
-
-        let earnedMarks = 0;
-        let totalMarks = 0;
-
-        for (const q of bankRows) {
-          const markValue = Number(q.marks) || 1;
-          totalMarks += markValue;
-
-          const candidateAns = answers[q.id];
-          if (candidateAns !== undefined && candidateAns !== null && candidateAns !== '') {
-            let rawOpts = [];
-            try {
-              rawOpts = typeof q.options_json === 'string' ? JSON.parse(q.options_json) : (q.options_json || []);
-            } catch (_) {}
-
-            let isCorrect = false;
-            const norm = (s) => String(s || '').trim().toLowerCase();
-            const correctNorm = norm(q.correct_answer);
-
-            // Check if candidate submitted option letter ('A', 'B', 'C', 'D')
-            const letterMap = { A: 0, B: 1, C: 2, D: 3, E: 4 };
-            const candidateStr = String(candidateAns).trim();
-            const upperLetter = candidateStr.toUpperCase();
-
-            if (letterMap[upperLetter] !== undefined && rawOpts[letterMap[upperLetter]]) {
-              const optVal = rawOpts[letterMap[upperLetter]];
-              const optText = typeof optVal === 'object' && optVal !== null ? (optVal.text || optVal.title || '') : String(optVal);
-              if (norm(optText) === correctNorm || upperLetter === correctNorm) {
-                isCorrect = true;
-              }
-            } else if (norm(candidateAns) === correctNorm) {
-              isCorrect = true;
-            }
-
-            if (isCorrect) {
-              earnedMarks += markValue;
-              correctCount++;
-            }
+        if (assignRows.length > 0) {
+          const rawExamId = assignRows[0].exam_id;
+          const examName = assignRows[0].exam_name;
+          const targetBankId = resolveQuestionBankExamId(rawExamId, examName);
+          const [cfgRows] = await pool.query(
+            `SELECT pass_percentage, passing_marks, negative_marking
+             FROM public_exams
+             WHERE id IN (?, ?) OR name LIKE ?
+             LIMIT 1`,
+            [targetBankId, rawExamId, `%${examName}%`]
+          );
+          if (cfgRows.length > 0) {
+            passPercentage = Number(cfgRows[0].pass_percentage) || 0;
+            passingMarks = Number(cfgRows[0].passing_marks) || 0;
+            negativeMarking = Number(cfgRows[0].negative_marking) || 0;
           }
         }
+      } catch (_) {}
 
-        finalScore = earnedMarks;
-        finalPercentage = totalMarks > 0 ? Math.round((earnedMarks / totalMarks) * 100) : 0;
-        isPassed = finalPercentage >= 50; // 50% passing threshold for GSFIN Certification
+      const placeholders = evalQuestionIds.map(() => '?').join(',');
+      const [bankRows] = await pool.query(
+        `SELECT id, correct_answer, options_json, marks FROM public_exam_questions WHERE id IN (${placeholders})`,
+        evalQuestionIds
+      );
+
+      let earnedMarks = 0;
+      let totalMarks = 0;
+      const letterMap = { A: 0, B: 1, C: 2, D: 3, E: 4 };
+      const norm = (s) => String(s || '').trim().toLowerCase();
+      const getOptText = (optVal) => (
+        typeof optVal === 'object' && optVal !== null
+          ? (optVal.text || optVal.title || '')
+          : String(optVal)
+      );
+
+      for (const q of bankRows) {
+        const markValue = Number(q.marks) || 1;
+        totalMarks += markValue;
+
+        const candidateAns = answerMap[q.id];
+        if (candidateAns !== undefined && candidateAns !== null && candidateAns !== '') {
+          let rawOpts = [];
+          try {
+            rawOpts = typeof q.options_json === 'string' ? JSON.parse(q.options_json) : (q.options_json || []);
+          } catch (_) {}
+
+          let isCorrect = false;
+          const correctStr = String(q.correct_answer || '').trim();
+          const correctNorm = norm(correctStr);
+          const correctUpper = correctStr.toUpperCase();
+          const candidateStr = String(candidateAns).trim();
+          const candidateUpper = candidateStr.toUpperCase();
+
+          // Resolve correct option text if DB stores letter ('A'..'E')
+          let resolvedCorrectTextNorm = correctNorm;
+          if (letterMap[correctUpper] !== undefined && rawOpts[letterMap[correctUpper]] !== undefined) {
+            resolvedCorrectTextNorm = norm(getOptText(rawOpts[letterMap[correctUpper]]));
+          }
+
+          if (letterMap[candidateUpper] !== undefined && rawOpts[letterMap[candidateUpper]] !== undefined) {
+            const optTextNorm = norm(getOptText(rawOpts[letterMap[candidateUpper]]));
+            if (optTextNorm === correctNorm || optTextNorm === resolvedCorrectTextNorm || candidateUpper === correctUpper) {
+              isCorrect = true;
+            }
+          } else if (norm(candidateStr) === correctNorm || norm(candidateStr) === resolvedCorrectTextNorm) {
+            isCorrect = true;
+          }
+
+          if (isCorrect) {
+            earnedMarks += markValue;
+            correctCount++;
+          } else if (negativeMarking > 0) {
+            earnedMarks -= negativeMarking;
+          }
+        }
+      }
+
+      earnedMarks = Math.max(0, earnedMarks);
+      finalScore = earnedMarks;
+      finalPercentage = totalMarks > 0 ? parseFloat(((earnedMarks / totalMarks) * 100).toFixed(2)) : 0;
+
+      if (passPercentage > 0) {
+        isPassed = finalPercentage >= passPercentage;
+      } else if (passingMarks > 0) {
+        isPassed = finalScore >= passingMarks;
+      } else {
+        isPassed = finalPercentage >= 50;
       }
     }
 
