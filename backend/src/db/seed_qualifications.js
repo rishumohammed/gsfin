@@ -351,34 +351,15 @@ async function seed() {
       )
     `);
 
-    console.log('🌱 Seeding initial 8 GSFIN qualifications...');
+    console.log('🌱 Seeding initial 8 GSFIN qualifications (skipping existing records)...');
     for (const q of qualifications) {
       await conn.query(`
-        INSERT INTO qualifications (
+        INSERT IGNORE INTO qualifications (
           id, slug, name, subtitle, short_description, full_description,
           category, level, duration, assessment_type, validity, prerequisites,
           key_modules, who_should_attend, benefits, badge_tag, image_url, icon_name,
           order_index, is_active
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-          name = VALUES(name),
-          subtitle = VALUES(subtitle),
-          short_description = VALUES(short_description),
-          full_description = VALUES(full_description),
-          category = VALUES(category),
-          level = VALUES(level),
-          duration = VALUES(duration),
-          assessment_type = VALUES(assessment_type),
-          validity = VALUES(validity),
-          prerequisites = VALUES(prerequisites),
-          key_modules = VALUES(key_modules),
-          who_should_attend = VALUES(who_should_attend),
-          benefits = VALUES(benefits),
-          badge_tag = VALUES(badge_tag),
-          image_url = VALUES(image_url),
-          icon_name = VALUES(icon_name),
-          order_index = VALUES(order_index),
-          is_active = VALUES(is_active)
       `, [
         q.id, q.slug, q.name, q.subtitle, q.short_description, q.full_description,
         q.category, q.level, q.duration, q.assessment_type, q.validity, q.prerequisites,

@@ -159,20 +159,15 @@ export class ExamCatalogService {
         WHERE id = 'ex-iso-22000' OR name = 'ISO 22000:2018 Food Safety Management Lead Auditor'
       `);
 
-      // 3. Upsert official GSFIN standard exams
+      // 3. Insert official GSFIN standard exams only if not already present (preserve admin edits)
       for (const ex of OFFICIAL_GSFIN_EXAMS) {
         await client.query(`
-          INSERT INTO exams (id, name, description, duration_minutes, max_attempts, status)
+          INSERT IGNORE INTO exams (id, name, description, duration_minutes, max_attempts, status)
           VALUES (?, ?, ?, ?, ?, 'active')
-          ON DUPLICATE KEY UPDATE 
-            name = VALUES(name),
-            description = VALUES(description),
-            duration_minutes = VALUES(duration_minutes),
-            status = 'active'
         `, [ex.id, ex.name, ex.description, ex.duration_minutes, ex.max_attempts]);
       }
 
-      // 4. Sync any active qualifications from the qualifications table
+      // 4. Sync any active qualifications from the qualifications table (insert if missing, preserve admin edits)
       try {
         const [quals] = await client.query(`
           SELECT id, name, slug, short_description 
@@ -182,11 +177,8 @@ export class ExamCatalogService {
         for (const q of quals) {
           const qualExamId = `exam-${q.slug || q.id}`;
           await client.query(`
-            INSERT INTO exams (id, name, description, duration_minutes, max_attempts, status)
+            INSERT IGNORE INTO exams (id, name, description, duration_minutes, max_attempts, status)
             VALUES (?, ?, ?, 60, 1, 'active')
-            ON DUPLICATE KEY UPDATE 
-              name = VALUES(name),
-              status = 'active'
           `, [qualExamId, q.name, q.short_description || `${q.name} Certification Exam`]);
         }
       } catch (qualErr) {

@@ -32,5 +32,5 @@ SET subject = 'Registration Confirmed: {{exam_name}} - Exam Details & Access Lin
   <hr style="border: 0; border-top: 1px solid #f1f5f9; margin: 24px 0 16px 0;">
   <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 0;">GSFIN Global Standards &bull; Verified Personnel Certification Network</p>
 </div>'
-WHERE id = 'exam_registration_success';
+WHERE id = 'exam_registration_success' AND (body IS NULL OR body = '');
 
