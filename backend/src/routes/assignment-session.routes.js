@@ -377,92 +377,99 @@ router.post('/:assignmentId/start', async (req, res) => {
 
     // Fetch questions for this certification exam
     let questions = [];
-    try {
-      const [assignRows] = await pool.query(
-        `SELECT ea.exam_id, e.name as exam_name FROM exam_assignments ea JOIN exams e ON ea.exam_id = e.id WHERE ea.id = ?`,
-        [assignmentId]
+    const [assignRows] = await pool.query(
+      `SELECT ea.exam_id, COALESCE(e.name, pe.name) as exam_name
+       FROM exam_assignments ea
+       LEFT JOIN exams e ON ea.exam_id = e.id
+       LEFT JOIN public_exams pe ON ea.exam_id = pe.id
+       WHERE ea.id = ?`,
+      [assignmentId]
+    );
+    if (assignRows.length > 0) {
+      const rawExamId = assignRows[0].exam_id;
+      const examName = assignRows[0].exam_name;
+      const targetBankId = resolveQuestionBankExamId(rawExamId, examName);
+      let resolvedBankExamId = targetBankId;
+
+      let [qRows] = await pool.query(
+        `SELECT id, question_text, type, options_json, marks, order_index FROM public_exam_questions WHERE exam_id = ? ORDER BY order_index ASC`,
+        [targetBankId]
       );
-      if (assignRows.length > 0) {
-        const rawExamId = assignRows[0].exam_id;
-        const examName = assignRows[0].exam_name;
-        const targetBankId = resolveQuestionBankExamId(rawExamId, examName);
 
-        let [qRows] = await pool.query(
+      if (qRows.length === 0) {
+        // Fallback direct match on exam_id
+        resolvedBankExamId = rawExamId;
+        [qRows] = await pool.query(
           `SELECT id, question_text, type, options_json, marks, order_index FROM public_exam_questions WHERE exam_id = ? ORDER BY order_index ASC`,
-          [targetBankId]
+          [rawExamId]
         );
+      }
 
-        if (qRows.length === 0) {
-          // Fallback direct match on exam_id or like search
+      if (qRows.length === 0) {
+        const [matchExams] = await pool.query(
+          `SELECT id FROM public_exams WHERE name LIKE ? OR id LIKE ? LIMIT 1`,
+          [`%${examName}%`, `%${rawExamId}%`]
+        );
+        if (matchExams.length > 0) {
+          resolvedBankExamId = matchExams[0].id;
           [qRows] = await pool.query(
             `SELECT id, question_text, type, options_json, marks, order_index FROM public_exam_questions WHERE exam_id = ? ORDER BY order_index ASC`,
-            [rawExamId]
+            [matchExams[0].id]
           );
         }
+      }
 
-        if (qRows.length === 0) {
-          const [matchExams] = await pool.query(
-            `SELECT id FROM public_exams WHERE name LIKE ? OR id LIKE ? LIMIT 1`,
-            [`%${examName}%`, `%${rawExamId}%`]
+      // Resolve mandatory total_questions from public_exams (no hardcoded fallback)
+      const [examConfigRows] = await pool.query(
+        `SELECT total_questions FROM public_exams WHERE id IN (?, ?, ?) OR name LIKE ? LIMIT 1`,
+        [resolvedBankExamId, targetBankId, rawExamId, `%${examName}%`]
+      );
+      const targetTotalQuestions = Number(examConfigRows[0]?.total_questions || 0);
+      if (!targetTotalQuestions || targetTotalQuestions <= 0) {
+        throw new Error('Exam total_questions is not configured. Please set Total Questions (> 0) for this exam.');
+      }
+
+      // Shuffle question pool and sample the configured total_questions count
+      const shuffled = [...qRows].sort(() => Math.random() - 0.5);
+      const selected = shuffled.slice(0, targetTotalQuestions);
+
+      // Record assigned question IDs in attempt
+      if (session.attemptId && selected.length > 0) {
+        try {
+          const questionIds = selected.map(q => q.id);
+          await pool.query(
+            `UPDATE exam_attempts SET assigned_question_ids = ? WHERE id = ?`,
+            [JSON.stringify(questionIds), session.attemptId]
           );
-          if (matchExams.length > 0) {
-            [qRows] = await pool.query(
-              `SELECT id, question_text, type, options_json, marks, order_index FROM public_exam_questions WHERE exam_id = ? ORDER BY order_index ASC`,
-              [matchExams[0].id]
-            );
-          }
+        } catch (attQErr) {
+          console.warn('Could not record assigned question ids:', attQErr.message);
+        }
+      }
+
+      questions = selected.map(q => {
+        let rawOpts = [];
+        try {
+          rawOpts = typeof q.options_json === 'string' ? JSON.parse(q.options_json) : (q.options_json || []);
+        } catch (e) {
+          rawOpts = [];
         }
 
-        if (qRows.length === 0) {
-          [qRows] = await pool.query(
-            `SELECT id, question_text, type, options_json, marks, order_index FROM public_exam_questions WHERE exam_id = 'exam-codex-haccp' ORDER BY order_index ASC`
-          );
-        }
-
-        // Shuffle question pool and sample 10 questions (standard GSFIN 3x pool rule: 10 selected from 30)
-        const shuffled = [...qRows].sort(() => Math.random() - 0.5);
-        const selected = shuffled.slice(0, 10);
-
-        // Record assigned question IDs in attempt
-        if (session.attemptId && selected.length > 0) {
-          try {
-            const questionIds = selected.map(q => q.id);
-            await pool.query(
-              `UPDATE exam_attempts SET assigned_question_ids = ? WHERE id = ?`,
-              [JSON.stringify(questionIds), session.attemptId]
-            );
-          } catch (attQErr) {
-            console.warn('Could not record assigned question ids:', attQErr.message);
-          }
-        }
-
-        questions = selected.map(q => {
-          let rawOpts = [];
-          try {
-            rawOpts = typeof q.options_json === 'string' ? JSON.parse(q.options_json) : (q.options_json || []);
-          } catch (e) {
-            rawOpts = [];
-          }
-
-          const formattedOptions = rawOpts.map((opt, idx) => {
-            const text = typeof opt === 'object' && opt !== null ? (opt.text || opt.title || '') : String(opt);
-            return {
-              letter: ['A', 'B', 'C', 'D', 'E'][idx] || String(idx + 1),
-              text: text
-            };
-          });
-
+        const formattedOptions = rawOpts.map((opt, idx) => {
+          const text = typeof opt === 'object' && opt !== null ? (opt.text || opt.title || '') : String(opt);
           return {
-            id: q.id,
-            question_text: q.question_text,
-            type: q.type || 'mcq',
-            marks: q.marks || 1,
-            options: formattedOptions
+            letter: ['A', 'B', 'C', 'D', 'E'][idx] || String(idx + 1),
+            text: text
           };
         });
-      }
-    } catch (qErr) {
-      console.error('Error fetching questions for sitting (non-fatal):', qErr);
+
+        return {
+          id: q.id,
+          question_text: q.question_text,
+          type: q.type || 'mcq',
+          marks: q.marks || 1,
+          options: formattedOptions
+        };
+      });
     }
 
     res.json({
@@ -607,7 +614,7 @@ router.post('/:assignmentId/submit', async (req, res) => {
       score: finalScore,
       percentage: finalPercentage,
       passed: isPassed,
-      totalQuestions: totalQuestionsCount || 10,
+      totalQuestions: totalQuestionsCount,
       answeredCount: answeredQuestionsCount,
       correctCount,
       enableCertificate: result.enable_certificate,

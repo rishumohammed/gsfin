@@ -118,7 +118,8 @@
                         v-model.number="fields.total_questions"
                         type="number"
                         min="1"
-                        placeholder="10"
+                        required
+                        placeholder="30"
                         class="form-input"
                       />
                     </div>
@@ -1044,6 +1045,13 @@ function onTitleChange(val: string) {
 async function saveExam() {
   if (!fields.value.name) {
     snackbarText.value = 'Exam Title is required';
+    snackbarColor.value = 'error';
+    snackbar.value = true;
+    return;
+  }
+
+  if (!fields.value.total_questions || Number(fields.value.total_questions) < 1) {
+    snackbarText.value = 'Exam Questions (Total Questions) is required and must be at least 1';
     snackbarColor.value = 'error';
     snackbar.value = true;
     return;

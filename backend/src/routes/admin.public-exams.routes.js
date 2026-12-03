@@ -695,12 +695,12 @@ router.post('/', async (req, res) => {
     }
 
     const targetTotalQuestions = total_questions !== undefined && total_questions !== '' ? parseInt(total_questions) : 0;
+    if (!targetTotalQuestions || targetTotalQuestions <= 0) {
+      return res.status(400).json({ message: 'Total questions is required and must be greater than 0.' });
+    }
 
     // 3x Question Bank Rule for Publishing: Cannot publish with fewer than 3x total_questions in the bank
     if (status === 'published') {
-      if (targetTotalQuestions <= 0) {
-        return res.status(400).json({ message: 'Cannot publish exam: Total questions must be greater than 0.' });
-      }
       const requiredPool = targetTotalQuestions * 3;
       return res.status(400).json({
         message: `Cannot publish exam. The Question Bank must have at least 3× the exam question count (${requiredPool} required for ${targetTotalQuestions} questions, currently has 0). Please save as draft, add questions to the Question Bank, and then publish.`
@@ -786,6 +786,15 @@ router.put('/:id', async (req, res) => {
 
     const currentExam = existing[0];
     const targetStatus = req.body.status !== undefined ? req.body.status : currentExam.status;
+
+    if (req.body.total_questions !== undefined) {
+      const parsedTotalQ = parseInt(req.body.total_questions);
+      if (!parsedTotalQ || parsedTotalQ <= 0) {
+        return res.status(400).json({
+          message: 'Total questions is required and must be greater than 0.'
+        });
+      }
+    }
 
     // 3x Question Bank Rule for Publishing:
     // If the exam is being published or updated while published, verify question count >= 3x total_questions

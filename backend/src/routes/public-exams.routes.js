@@ -609,8 +609,11 @@ router.post('/:id/attempt', verifyCandidateToken, async (req, res) => {
     `, [examId]);
 
     // Random Question Sampling:
-    // If pool has more questions than exam.total_questions, randomly select exam.total_questions from the bank
-    const targetCount = exam.total_questions > 0 ? exam.total_questions : allQuestions.length;
+    // Randomly select exam.total_questions from the Question Bank (mandatory, no fallback)
+    const targetCount = Number(exam.total_questions || 0);
+    if (!targetCount || targetCount <= 0) {
+      return res.status(400).json({ message: 'Exam total_questions is not configured. Please set Total Questions (> 0) for this exam.' });
+    }
     let selectedQuestions = [...allQuestions];
 
     if (selectedQuestions.length > targetCount) {
