@@ -77,6 +77,7 @@ const roleDisplayName = computed(() => {
   const role = authStore.userRole;
   if (role === 'super_admin') return 'Super Administrator';
   if (role === 'main_admin') return 'Main Administrator';
+  if (role === 'support_agent') return 'Support Agent';
   if (role === 'sub_center_staff') return 'Sub-Center Staff';
   return 'System User';
 });

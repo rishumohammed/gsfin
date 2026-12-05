@@ -13,11 +13,11 @@
         <v-form ref="form" v-model="isValid" @submit.prevent="submit">
           <v-text-field
             v-model="formData.name"
-            label="Full Name"
+            :label="formData.role === 'support_agent' ? 'Agent Name' : 'Full Name'"
             variant="outlined"
             required
             class="mb-4"
-            :rules="[v => !!v || 'Name is required']"
+            :rules="[v => !!v || (formData.role === 'support_agent' ? 'Agent Name is required' : 'Name is required')]"
             bg-color="white"
           ></v-text-field>
 
@@ -165,7 +165,8 @@ const modules = [
 const roles = [
   { label: 'Super Admin', value: 'super_admin', desc: 'Full unrestricted system access.' },
   { label: 'Main Admin', value: 'main_admin', desc: 'Operational authority over partners, batches, exams, and certificates.' },
-  { label: 'Sub Admin', value: 'sub_admin', desc: 'Configurable granular permissions by module.' }
+  { label: 'Sub Admin', value: 'sub_admin', desc: 'Configurable granular permissions by module.' },
+  { label: 'Support Agent', value: 'support_agent', desc: 'Live chat support agent. Uses their Agent Name when replying to website visitors.' }
 ];
 
 const getRoleDescription = (roleValue) => {

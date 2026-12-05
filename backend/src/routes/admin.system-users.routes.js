@@ -20,7 +20,7 @@ const logAudit = async (connection, userId, action, target, metadata) => {
 };
 
 const SYSTEM_ROLES = [
-  'main_admin', 'super_admin', 'sub_admin', 'crm_agent', 
+  'main_admin', 'super_admin', 'sub_admin', 'support_agent', 'crm_agent', 
   'placement_coordinator', 'finance_staff', 
   'exam_manager', 'lms_user'
 ];
@@ -55,7 +55,20 @@ export const ensureSystemUsersColumns = async () => {
       }
     }
 
-    // 3. Ensure audit_logs table exists
+    // 3. Ensure users.role supports support_agent & sub_admin (convert ENUM to VARCHAR(50) if needed)
+    try {
+      const [roleCol] = await pool.query(
+        "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'role'"
+      );
+      if (roleCol && roleCol[0] && String(roleCol[0].DATA_TYPE).toLowerCase() === 'enum') {
+        await pool.query('ALTER TABLE users MODIFY COLUMN role VARCHAR(50) NOT NULL');
+        console.log('[Auto-Heal] Updated users.role column to VARCHAR(50).');
+      }
+    } catch (roleErr) {
+      console.warn('[Auto-Heal] users.role column check warning:', roleErr.message);
+    }
+
+    // 4. Ensure audit_logs table exists
     await pool.query(`
       CREATE TABLE IF NOT EXISTS audit_logs (
         id VARCHAR(36) PRIMARY KEY,
@@ -79,7 +92,7 @@ router.get('/', authenticateJWT, authorizeRoles('super_admin', 'main_admin'), as
       const [rows] = await pool.query(`
         SELECT id, name, email, phone, role, status, last_login_at, created_at, permissions_json 
         FROM users 
-        WHERE role IN ('main_admin', 'super_admin', 'sub_admin', 'crm_agent', 'placement_coordinator', 'finance_staff', 'exam_manager', 'lms_user')
+        WHERE role IN ('main_admin', 'super_admin', 'sub_admin', 'support_agent', 'crm_agent', 'placement_coordinator', 'finance_staff', 'exam_manager', 'lms_user')
         ORDER BY created_at DESC
       `);
       users = rows;
@@ -90,7 +103,7 @@ router.get('/', authenticateJWT, authorizeRoles('super_admin', 'main_admin'), as
         const [retryRows] = await pool.query(`
           SELECT id, name, email, phone, role, status, last_login_at, created_at, permissions_json 
           FROM users 
-          WHERE role IN ('main_admin', 'super_admin', 'sub_admin', 'crm_agent', 'placement_coordinator', 'finance_staff', 'exam_manager', 'lms_user')
+          WHERE role IN ('main_admin', 'super_admin', 'sub_admin', 'support_agent', 'crm_agent', 'placement_coordinator', 'finance_staff', 'exam_manager', 'lms_user')
           ORDER BY created_at DESC
         `);
         users = retryRows;
@@ -98,7 +111,7 @@ router.get('/', authenticateJWT, authorizeRoles('super_admin', 'main_admin'), as
         const [safeRows] = await pool.query(`
           SELECT id, name, email, phone, role, status, last_login_at, created_at, NULL as permissions_json 
           FROM users 
-          WHERE role IN ('main_admin', 'super_admin', 'sub_admin', 'crm_agent', 'placement_coordinator', 'finance_staff', 'exam_manager', 'lms_user')
+          WHERE role IN ('main_admin', 'super_admin', 'sub_admin', 'support_agent', 'crm_agent', 'placement_coordinator', 'finance_staff', 'exam_manager', 'lms_user')
           ORDER BY created_at DESC
         `);
         users = safeRows;

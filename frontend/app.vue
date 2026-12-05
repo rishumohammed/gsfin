@@ -3,11 +3,32 @@
     <NuxtLayout>
       <NuxtPage :page-key="route => route.fullPath" />
     </NuxtLayout>
+    <WebsiteChatWidget v-if="showWebsiteChat" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useTheme } from 'vuetify';
+import WebsiteChatWidget from '@/components/chat/WebsiteChatWidget.vue';
+
+const route = useRoute();
+const showWebsiteChat = computed(() => {
+  const path = route.path || '/';
+  const hiddenPrefixes = [
+    '/dashboard',
+    '/admin',
+    '/sub-center',
+    '/exam',
+    '/login',
+    '/register',
+    '/forgot-password',
+    '/reset-password',
+    '/change-password',
+    '/student-face'
+  ];
+  return !hiddenPrefixes.some(prefix => path.startsWith(prefix));
+});
 
 const theme = useTheme();
 const config = useRuntimeConfig();

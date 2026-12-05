@@ -4,12 +4,18 @@ export default defineNuxtRouteMiddleware((to, from) => {
   const authStore = useAuthStore();
   const role = authStore.userRole;
 
-  const adminRoles = ['super_admin', 'main_admin', 'sub_admin', 'sub_center_staff'];
+  const adminRoles = ['super_admin', 'main_admin', 'sub_admin', 'sub_center_staff', 'support_agent'];
 
   if (to.path === '/dashboard') {
     if (['super_admin', 'main_admin', 'sub_admin'].includes(role)) return navigateTo('/dashboard/admin');
+    if (role === 'support_agent') return navigateTo('/dashboard/admin/chat');
     if (role === 'sub_center_staff') return navigateTo('/sub-center');
     return navigateTo('/dashboard/admin');
+  }
+
+  // Restrict support_agent to Live Chat
+  if (role === 'support_agent' && !to.path.startsWith('/dashboard/admin/chat') && to.path !== '/dashboard') {
+    return navigateTo('/dashboard/admin/chat');
   }
 
   // Check if route has metadata role restrictions (supports both singular 'role' and plural 'roles')

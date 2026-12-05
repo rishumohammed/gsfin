@@ -20,6 +20,7 @@ export const useNavStore = defineStore('nav', {
       // MAIN
       { label: 'Dashboard', icon: 'mdi-view-dashboard-outline', route: '/dashboard/admin', roles: ['super_admin', 'main_admin', 'sub_admin', 'sub_center_staff'] },
       { label: 'Leads', icon: 'mdi-email-outline', route: '/dashboard/admin/inquiries', roles: ['super_admin', 'main_admin', 'sub_admin'] },
+      { label: 'Live Chat', icon: 'mdi-chat-outline', route: '/dashboard/admin/chat', roles: ['super_admin', 'main_admin', 'sub_admin', 'support_agent'] },
       
       // PARTNERS
       { label: 'Partners', icon: 'mdi-office-building-outline', route: '/admin/partners', roles: ['super_admin', 'main_admin', 'sub_admin'], section: 'PARTNERS' },
@@ -81,13 +82,26 @@ export const useNavStore = defineStore('nav', {
 
       const api = useApi();
 
-      if (['super_admin', 'main_admin', 'sub_admin'].includes(authStore.userRole)) {
+      if (['super_admin', 'main_admin', 'sub_admin', 'support_agent'].includes(authStore.userRole)) {
+        if (['super_admin', 'main_admin', 'sub_admin'].includes(authStore.userRole)) {
+          try {
+            const { data } = await api.get('/main-admin/token-requests?status=pending');
+            const count = data?.counts?.pending || 0;
+            const reqItem = this.navItems.find(i => i.label === 'Requests' && i.section === 'TOKENS');
+            if (reqItem) {
+              reqItem.badge = count > 0 ? String(count) : undefined;
+            }
+          } catch (e) {
+            // ignore error
+          }
+        }
+
         try {
-          const { data } = await api.get('/main-admin/token-requests?status=pending');
-          const count = data?.counts?.pending || 0;
-          const reqItem = this.navItems.find(i => i.label === 'Requests' && i.section === 'TOKENS');
-          if (reqItem) {
-            reqItem.badge = count > 0 ? String(count) : undefined;
+          const { data: chatData } = await api.get('/admin/chat/conversations?status=open');
+          const unread = Number(chatData?.totalUnread || 0);
+          const chatItem = this.navItems.find(i => i.label === 'Live Chat');
+          if (chatItem) {
+            chatItem.badge = unread > 0 ? String(unread) : undefined;
           }
         } catch (e) {
           // ignore error

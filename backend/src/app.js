@@ -25,6 +25,9 @@ import { initSocket } from './socket/index.js';
 import adminSystemUsersRoutes, { ensureActiveAdmin } from './routes/admin.system-users.routes.js';
 import adminEmailTemplatesRoutes, { ensureEmailTemplates } from './routes/admin.email-templates.routes.js';
 import adminInquiriesRoutes, { ensureInquiriesColumns } from './routes/admin.inquiries.routes.js';
+import publicChatRoutes from './routes/public-chat.routes.js';
+import adminChatRoutes from './routes/admin.chat.routes.js';
+import { ensureChatTables } from './services/chat.service.js';
 import notificationRoutes from './routes/notifications.routes.js';
 import { initExamRemindersJob } from './jobs/exam-reminders.job.js';
 import { initExamAutocompleteJob } from './jobs/exam-autocomplete.job.js';
@@ -57,7 +60,7 @@ const allowedOrigins = [
 app.use(cors({
   origin: allowedOrigins,
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-visitor-token'],
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']
 }));
 app.use(morgan('dev'));
@@ -105,6 +108,8 @@ app.use('/api/proctoring', proctoringRoutes);
 app.use('/api/admin/system-users', adminSystemUsersRoutes);
 app.use('/api/admin/email-templates', adminEmailTemplatesRoutes);
 app.use('/api/admin/inquiries', adminInquiriesRoutes);
+app.use('/api/public/chat', publicChatRoutes);
+app.use('/api/admin/chat', adminChatRoutes);
 
 // Multi-Tenant Certification Platform Routes
 app.use('/api/main-admin', mainAdminRoutes);
@@ -171,6 +176,11 @@ ensureStudentsColumns().catch((err) => {
 // Auto-heal email_templates table and seed default templates if missing
 ensureEmailTemplates().catch((err) => {
   console.error('[Startup] Failed to auto-initialize email templates:', err);
+});
+
+// Auto-heal website live chat tables if missing
+ensureChatTables().catch((err) => {
+  console.error('[Startup] Failed to auto-initialize chat tables:', err);
 });
 
 httpServer.listen(PORT, '0.0.0.0', () => {
