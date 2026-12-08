@@ -1751,6 +1751,41 @@ router.post('/legacy-certificates/bulk-import', async (req, res) => {
   }
 });
 
+router.put('/legacy-certificates/:id', async (req, res) => {
+  try {
+    await ensureLegacyCertificatesTable();
+    const { id } = req.params;
+    const certificateId = String(req.body?.certificate_id || '').trim().slice(0, 120);
+    const studentName = String(req.body?.student_name || '').trim().slice(0, 255);
+    const qualification = String(req.body?.qualification || '').trim().slice(0, 500);
+    const scoreRaw = req.body?.score !== undefined && req.body?.score !== null ? String(req.body.score).trim() : '';
+    const score = scoreRaw !== '' ? scoreRaw.slice(0, 50) : null;
+    const status = req.body?.status === 'revoked' ? 'revoked' : 'active';
+
+    if (!certificateId || !studentName || !qualification) {
+      return res.status(400).json({ message: 'Certificate ID, Student Name, and Qualification are required.' });
+    }
+
+    const [result] = await pool.query(
+      `UPDATE legacy_certificates
+       SET certificate_id = ?, student_name = ?, qualification = ?, score = ?, status = ?
+       WHERE id = ?`,
+      [certificateId, studentName, qualification, score, status, id]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Legacy certificate not found.' });
+    }
+
+    res.json({ id, certificate_id: certificateId, student_name: studentName, qualification, score, status });
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ message: 'Another legacy certificate already uses this Certificate ID.' });
+    }
+    console.error('Error updating legacy certificate:', error);
+    res.status(500).json({ message: 'Failed to update legacy certificate.' });
+  }
+});
+
 router.patch('/legacy-certificates/:id/status', async (req, res) => {
   try {
     await ensureLegacyCertificatesTable();

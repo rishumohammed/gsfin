@@ -72,6 +72,52 @@
       <IssueCertificateModal v-model="showIssueModal" @issued="loadCerts" />
       <LegacyCertImportModal v-model="showLegacyImportModal" @imported="onLegacyImported" />
 
+      <!-- Edit Legacy Certificate Dialog -->
+      <v-dialog v-model="showEditLegacyModal" max-width="520" persistent>
+        <v-card class="pa-6 rounded-xl bg-white">
+          <div class="d-flex align-center justify-space-between mb-4">
+            <h3 class="text-lg font-semibold text-slate-900">Edit Legacy Certificate</h3>
+            <button type="button" class="btn-icon-action" @click="showEditLegacyModal = false">
+              <i class="mdi mdi-close"></i>
+            </button>
+          </div>
+          <form @submit.prevent="saveLegacyEdit" class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Certificate ID *</label>
+              <input v-model="editLegacyForm.certificate_id" type="text" required class="table-search-input w-full" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Student Name *</label>
+              <input v-model="editLegacyForm.student_name" type="text" required class="table-search-input w-full" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Qualification *</label>
+              <input v-model="editLegacyForm.qualification" type="text" required class="table-search-input w-full" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Score</label>
+                <input v-model="editLegacyForm.score" type="text" placeholder="Optional" class="table-search-input w-full" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+                <select v-model="editLegacyForm.status" class="table-select-filter w-full">
+                  <option value="active">Active</option>
+                  <option value="revoked">Revoked</option>
+                </select>
+              </div>
+            </div>
+            <div v-if="editLegacyError" class="text-xs font-semibold text-red mt-2">{{ editLegacyError }}</div>
+            <div class="d-flex justify-end gap-2 pt-3">
+              <button type="button" class="btn-glass" :disabled="savingLegacyEdit" @click="showEditLegacyModal = false">Cancel</button>
+              <button type="submit" class="btn-red" :disabled="savingLegacyEdit">
+                {{ savingLegacyEdit ? 'Saving...' : 'Save Changes' }}
+              </button>
+            </div>
+          </form>
+        </v-card>
+      </v-dialog>
+
       <!-- ═══ MAIN CERTIFICATES & PARTNER CARD CONTAINER ═══ -->
       <div class="panel-card">
         <!-- ═══ FILTER & VIEW MODE BAR ═══ -->
@@ -339,18 +385,17 @@
                 <th>Qualification</th>
                 <th>Score</th>
                 <th>Status</th>
-                <th>Imported</th>
                 <th class="text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
               <tr v-if="legacyLoading">
-                <td colspan="7" class="text-center py-10 text-slate-500 font-medium">
+                <td colspan="6" class="text-center py-10 text-slate-500 font-medium">
                   <span class="spinner-sm-red"></span> Loading Legacy Certificates...
                 </td>
               </tr>
               <tr v-else-if="legacyCerts.length === 0">
-                <td colspan="7" class="text-center py-12 text-slate-500">
+                <td colspan="6" class="text-center py-12 text-slate-500">
                   <i class="mdi mdi-archive-outline text-4xl block mb-2 text-slate-400"></i>
                   <div class="font-semibold text-slate-700">No Legacy Certificates Found</div>
                   <div class="text-xs text-slate-400 mt-1">
@@ -387,11 +432,17 @@
                     {{ item.status || 'active' }}
                   </span>
                 </td>
-                <td class="text-slate-500 font-medium text-xs whitespace-nowrap">
-                  {{ formatDate(item.created_at) }}
-                </td>
                 <td class="text-right">
                   <div class="action-btn-group">
+                    <button
+                      v-if="canManage"
+                      type="button"
+                      class="btn-icon-action btn-icon-view"
+                      title="Edit Legacy Certificate"
+                      @click="openEditLegacyModal(item)"
+                    >
+                      <i class="mdi mdi-pencil-outline"></i>
+                    </button>
                     <button
                       v-if="canManage"
                       type="button"
@@ -462,6 +513,17 @@ const legacyPage = ref(1);
 const legacyPerPage = ref(50);
 const legacyTotal = ref(0);
 const legacyStats = ref({ total: 0, active: 0, revoked: 0 });
+const showEditLegacyModal = ref(false);
+const savingLegacyEdit = ref(false);
+const editLegacyError = ref('');
+const editLegacyForm = ref({
+  id: '',
+  certificate_id: '',
+  student_name: '',
+  qualification: '',
+  score: '',
+  status: 'active'
+});
 const copySuccessId = ref<string | null>(null);
 
 const canManage = computed(() => {
@@ -794,6 +856,40 @@ const onLegacyImported = () => {
   viewMode.value = 'legacy';
   legacyPage.value = 1;
   loadLegacyCerts();
+};
+
+const openEditLegacyModal = (item: any) => {
+  editLegacyError.value = '';
+  editLegacyForm.value = {
+    id: item.id,
+    certificate_id: item.certificate_id || '',
+    student_name: item.student_name || '',
+    qualification: item.qualification || '',
+    score: item.score || '',
+    status: item.status === 'revoked' ? 'revoked' : 'active'
+  };
+  showEditLegacyModal.value = true;
+};
+
+const saveLegacyEdit = async () => {
+  if (!editLegacyForm.value.id || savingLegacyEdit.value) return;
+  editLegacyError.value = '';
+  savingLegacyEdit.value = true;
+  try {
+    await api.put(`/main-admin/legacy-certificates/${editLegacyForm.value.id}`, {
+      certificate_id: editLegacyForm.value.certificate_id,
+      student_name: editLegacyForm.value.student_name,
+      qualification: editLegacyForm.value.qualification,
+      score: editLegacyForm.value.score,
+      status: editLegacyForm.value.status
+    });
+    showEditLegacyModal.value = false;
+    await loadLegacyCerts();
+  } catch (err: any) {
+    editLegacyError.value = err?.response?.data?.message || 'Failed to update legacy certificate.';
+  } finally {
+    savingLegacyEdit.value = false;
+  }
 };
 
 const toggleLegacyStatus = async (item: any) => {
