@@ -204,13 +204,17 @@ const formatDate = (val?: string | Date, fallback: string = '24 October 2026') =
 
 const displayIssueDate = computed(() => formatDate(props.issueDate, '24 October 2026'));
 const displayValidUntil = computed(() => {
-  if (props.validUntil) return formatDate(props.validUntil);
+  if (props.validUntil) return formatDate(props.validUntil, String(props.validUntil));
   if (props.issueDate) {
     try {
       const d = new Date(props.issueDate);
-      d.setFullYear(d.getFullYear() + 3);
-      d.setDate(d.getDate() - 1);
-      return formatDate(d);
+      if (!isNaN(d.getTime())) {
+        const years = Math.max(1, Number(props.config?.certificate_validity_years) || 3);
+        d.setFullYear(d.getFullYear() + years);
+        d.setDate(d.getDate() - 1);
+        return formatDate(d);
+      }
+      return 'Verified (Legacy)';
     } catch (_) {}
   }
   return '23 October 2029';

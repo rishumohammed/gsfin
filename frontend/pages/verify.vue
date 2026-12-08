@@ -139,17 +139,19 @@
                       <i class="mdi mdi-certificate text-red text-xl"></i>
                       <h4 class="text-base font-semibold text-slate-900 m-0">Official Digital Certificate Document</h4>
                     </div>
-                    <span class="text-xs text-slate-500 font-medium">A4 International Landscape Format</span>
+                    <span class="text-xs text-slate-500 font-medium">A4 Portrait Format</span>
                   </div>
                   
                   <div class="cert-preview-box">
                     <CertificatePreview
+                      :config="result.config || {}"
                       :candidate-name="result.student_name"
                       :exam-title="result.qualification_title"
                       :certificate-number="result.cert_number"
                       :issue-date="result.issued_at"
+                      :valid-until="result.valid_until"
                       :center-name="result.center_name"
-                      :verify-url="`verify.gsfin.org/c/${(result.cert_number || '').replace(/[^a-zA-Z0-9]/g, '').slice(-4)}`"
+                      :verify-url="result.verify_url || `verify.gsfin.org/c/${(result.cert_number || '').replace(/[^a-zA-Z0-9]/g, '').slice(-4)}`"
                     />
                   </div>
                 </div>

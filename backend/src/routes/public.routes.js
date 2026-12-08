@@ -294,6 +294,37 @@ router.get('/partners', async (req, res) => {
 });
 
 // GET /api/public/certificates/verify - Public certificate registry verification
+async function getPublicCertificateTemplateConfig() {
+  try {
+    const [rows] = await pool.query(
+      "SELECT `key`, `value` FROM system_config WHERE `key` LIKE 'certificate_%'"
+    );
+    const map = {};
+    for (const r of rows) {
+      map[r.key] = r.value;
+    }
+    return map;
+  } catch (_) {
+    return {};
+  }
+}
+
+function buildVerifyUrl(certNumber, certConfig) {
+  const base = String(certConfig?.certificate_verify_base_url || 'verify.gsfin.org/c/').replace(/^https?:\/\//, '');
+  const normalized = base.endsWith('/') || base.endsWith('=') ? base : `${base}/`;
+  const suffix = String(certNumber || '').replace(/[^a-zA-Z0-9]/g, '').slice(-4) || '0842';
+  return `${normalized}${suffix}`;
+}
+
+function computeValidUntil(issueDateInput, certConfig) {
+  const years = Math.max(1, Number(certConfig?.certificate_validity_years) || 3);
+  const d = new Date(issueDateInput);
+  if (isNaN(d.getTime())) return null;
+  d.setFullYear(d.getFullYear() + years);
+  d.setDate(d.getDate() - 1);
+  return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
 router.get('/certificates/verify', async (req, res) => {
   try {
     const rawCode = req.query.code || req.query.certNumber || req.query.id || '';
@@ -301,6 +332,8 @@ router.get('/certificates/verify', async (req, res) => {
     if (!code) {
       return res.status(400).json({ valid: false, message: 'Certificate verification code is required.' });
     }
+
+    const certConfig = await getPublicCertificateTemplateConfig();
 
     // 1. Search in public_exam_issued_certificates
     const [publicCerts] = await pool.query(`
@@ -328,17 +361,21 @@ router.get('/certificates/verify', async (req, res) => {
       const pct = c.percentage !== null && c.percentage !== undefined ? Number(c.percentage) : null;
       const gradeStr = pct !== null ? `Passed with Merit (${pct}%)` : 'Passed (Certified)';
 
+      const certNum = c.certificate_number || c.id;
       return res.json({
         valid: true,
-        cert_number: c.certificate_number || c.id,
+        cert_number: certNum,
         student_name: c.candidate_name,
         qualification_title: c.qualification_name || c.exam_name,
         category: c.qualification_category || 'Food Safety Standard',
-        center_name: 'GSFIN Global Examination Board',
+        center_name: certConfig.certificate_default_center || 'GSFIN Global Examination Board',
         issuing_authority: 'Global Standards for Food Industries (GSFIN)',
         issued_at: issueDate,
+        valid_until: computeValidUntil(c.created_at, certConfig),
+        verify_url: buildVerifyUrl(certNum, certConfig),
         grade: gradeStr,
         pdf_url: c.pdf_url,
+        config: certConfig,
         status: 'active'
       });
     }
@@ -373,11 +410,14 @@ router.get('/certificates/verify', async (req, res) => {
         cert_number: c.id,
         student_name: c.student_name,
         qualification_title: c.exam_name,
-        center_name: c.org_name || 'Authorized Training Center',
+        center_name: c.org_name || certConfig.certificate_default_center || 'Authorized Training Center',
         issuing_authority: 'Global Standards for Food Industries (GSFIN)',
         issued_at: issueDate,
+        valid_until: computeValidUntil(c.issued_at, certConfig),
+        verify_url: buildVerifyUrl(c.id, certConfig),
         grade: 'Passed (Certified)',
         pdf_url: c.pdf_url,
+        config: certConfig,
         status: 'active'
       });
     }
@@ -406,6 +446,9 @@ router.get('/certificates/verify', async (req, res) => {
         const issueDate = lc.issued_at
           ? new Date(lc.issued_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
           : 'Legacy Verified Record';
+        const validUntil = lc.issued_at
+          ? computeValidUntil(lc.issued_at, certConfig)
+          : 'Verified (Legacy)';
         const scoreStr = lc.score !== null && lc.score !== undefined && String(lc.score).trim() !== ''
           ? `Passed (Score: ${lc.score})`
           : 'Passed (Certified)';
@@ -415,11 +458,14 @@ router.get('/certificates/verify', async (req, res) => {
           cert_number: lc.certificate_id,
           student_name: lc.student_name,
           qualification_title: lc.qualification,
-          center_name: lc.center_name || 'GSFIN Legacy Registry',
+          center_name: lc.center_name || certConfig.certificate_default_center || 'GSFIN Legacy Registry',
           issuing_authority: 'Global Standards for Food Industries (GSFIN)',
           issued_at: issueDate,
+          valid_until: validUntil,
+          verify_url: buildVerifyUrl(lc.certificate_id, certConfig),
           grade: scoreStr,
           pdf_url: null,
+          config: certConfig,
           is_legacy: true,
           status: 'active'
         });
