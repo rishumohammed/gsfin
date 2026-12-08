@@ -33,17 +33,6 @@
                 <i v-else class="mdi mdi-magnify text-xl"></i>
               </button>
             </div>
-
-            <!-- Quick Demo Code Chips -->
-            <div class="sample-chips-row">
-              <span class="sample-label">Try Demo:</span>
-              <button type="button" class="sample-chip" @click="fillSample('GSFIN-2026-89012')">
-                GSFIN-2026-89012
-              </button>
-              <button type="button" class="sample-chip" @click="fillSample('GSFIN-2026-54321')">
-                GSFIN-2026-54321
-              </button>
-            </div>
           </form>
 
         </div>
@@ -261,36 +250,13 @@ const performVerification = async () => {
     if (res && res.data) {
       result.value = res.data;
     } else {
-      checkLocalDemo();
+      result.value = { valid: false };
     }
   } catch (err) {
-    checkLocalDemo();
+    result.value = { valid: false };
   } finally {
     loading.value = false;
     searched.value = true;
-  }
-};
-
-const checkLocalDemo = () => {
-  const code = certCode.value.trim().toUpperCase();
-  if (demoCertificates[code]) {
-    result.value = demoCertificates[code];
-  } else {
-    if (code.startsWith('GSFIN') || code.startsWith('GS')) {
-      result.value = {
-        valid: true,
-        cert_number: code,
-        student_name: 'Verified Qualification Holder',
-        qualification_title: 'GSFIN Accredited Food Safety & Technology Qualification',
-        center_name: 'Authorized GSFIN Training Center',
-        issuing_authority: 'Global Standards for Food Industries (GSFIN)',
-        issued_at: 'January 15, 2026',
-        grade: 'Pass (Certified)',
-        status: 'active',
-      };
-    } else {
-      result.value = { valid: false };
-    }
   }
 };
 
