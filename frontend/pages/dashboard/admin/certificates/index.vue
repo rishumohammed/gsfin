@@ -330,20 +330,8 @@
         <!-- ═══════════════════════════════════════════════════════ -->
         <!-- VIEW 3: SEPARATE LEGACY CERTIFICATES REGISTRY          -->
         <!-- ═══════════════════════════════════════════════════════ -->
-        <div v-else-if="viewMode === 'legacy'" class="table-scroll-wrap">
-          <div v-if="legacyLoading" class="panel-loading-state">
-            <span class="spinner-sm-red"></span> Loading Legacy Certificates...
-          </div>
-
-          <div v-else-if="legacyCerts.length === 0" class="panel-empty-state">
-            <i class="mdi mdi-archive-outline text-4xl block mb-2 text-slate-400"></i>
-            <div class="font-semibold text-slate-700">No Legacy Certificates Found</div>
-            <div class="text-sm text-slate-500">
-              Use "Import Legacy CSV" to load old certificate records for verification.
-            </div>
-          </div>
-
-          <table v-else class="modern-table">
+        <div v-else-if="viewMode === 'legacy'" class="table-responsive">
+          <table class="gsfin-table">
             <thead>
               <tr>
                 <th>Certificate ID</th>
@@ -356,48 +344,58 @@
               </tr>
             </thead>
             <tbody>
+              <tr v-if="legacyLoading">
+                <td colspan="7" class="text-center py-10 text-slate-500 font-medium">
+                  <span class="spinner-sm-red"></span> Loading Legacy Certificates...
+                </td>
+              </tr>
+              <tr v-else-if="legacyCerts.length === 0">
+                <td colspan="7" class="text-center py-12 text-slate-500">
+                  <i class="mdi mdi-archive-outline text-4xl block mb-2 text-slate-400"></i>
+                  <div class="font-semibold text-slate-700">No Legacy Certificates Found</div>
+                  <div class="text-xs text-slate-400 mt-1">
+                    Use "Import Legacy CSV" to load old certificate records for verification.
+                  </div>
+                </td>
+              </tr>
               <tr v-for="item in legacyCerts" :key="item.id">
                 <td>
-                  <div class="cert-id-badge">
-                    <i class="mdi mdi-certificate-outline text-red"></i>
-                    <span class="font-mono font-semibold">{{ item.certificate_id }}</span>
+                  <div class="flex items-center gap-2">
+                    <i class="mdi mdi-file-certificate text-red text-lg"></i>
+                    <span class="font-mono font-semibold text-slate-900 text-xs tracking-wider">{{ item.certificate_id }}</span>
                     <button
                       type="button"
-                      class="btn-copy-inline"
+                      class="btn-copy-id"
+                      :title="copySuccessId === item.certificate_id ? 'Copied!' : 'Copy Certificate ID'"
                       @click="copyToClipboard(item.certificate_id)"
-                      title="Copy Certificate ID"
                     >
                       <i :class="['mdi', copySuccessId === item.certificate_id ? 'mdi-check text-emerald' : 'mdi-content-copy']"></i>
                     </button>
                   </div>
                 </td>
                 <td>
-                  <div class="student-cell">
-                    <div class="avatar-circle-sm">{{ getInitials(item.student_name) }}</div>
-                    <div class="font-semibold text-slate-900">{{ item.student_name }}</div>
-                  </div>
+                  <div class="font-semibold text-slate-900 text-sm">{{ item.student_name }}</div>
                 </td>
                 <td>
-                  <span class="text-slate-700 font-medium">{{ item.qualification }}</span>
+                  <div class="font-medium text-slate-700 text-sm">{{ item.qualification }}</div>
+                </td>
+                <td class="text-slate-600 text-sm font-medium">
+                  {{ item.score || '-' }}
                 </td>
                 <td>
-                  <span class="text-slate-600">{{ item.score || '-' }}</span>
-                </td>
-                <td>
-                  <span :class="['status-pill', item.status === 'active' ? 'status-active' : 'status-revoked']">
-                    <span class="status-dot"></span>
-                    {{ item.status === 'active' ? 'Active' : 'Revoked' }}
+                  <span :class="['chip-pill', item.status === 'revoked' ? 'chip-red' : 'chip-green']">
+                    {{ item.status || 'active' }}
                   </span>
                 </td>
-                <td>
-                  <span class="text-slate-500 text-xs">{{ formatDate(item.created_at) }}</span>
+                <td class="text-slate-500 font-medium text-xs whitespace-nowrap">
+                  {{ formatDate(item.created_at) }}
                 </td>
-                <td>
-                  <div class="row-actions-right">
+                <td class="text-right">
+                  <div class="action-btn-group">
                     <button
                       v-if="canManage"
                       type="button"
-                      :class="['btn-icon-action', item.status === 'active' ? 'btn-icon-danger' : 'btn-icon-warn']"
+                      :class="['btn-icon-action', item.status === 'active' ? 'btn-icon-delete' : 'btn-icon-warn']"
                       :title="item.status === 'active' ? 'Revoke Certificate' : 'Restore Certificate'"
                       @click="toggleLegacyStatus(item)"
                     >
@@ -406,7 +404,7 @@
                     <button
                       v-if="canManage"
                       type="button"
-                      class="btn-icon-action btn-icon-danger"
+                      class="btn-icon-action btn-icon-delete"
                       title="Delete Legacy Record"
                       @click="deleteLegacyCert(item)"
                     >
