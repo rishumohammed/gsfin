@@ -453,12 +453,16 @@ router.get('/certificates/verify', async (req, res) => {
           ? `Passed (Score: ${lc.score})`
           : 'Passed (Certified)';
 
+        const resolvedCenterName =
+          certConfig.certificate_default_center ||
+          (lc.center_name && lc.center_name !== 'GSFIN Legacy Registry' ? lc.center_name : 'GSFIN');
+
         return res.json({
           valid: true,
           cert_number: lc.certificate_id,
           student_name: lc.student_name,
           qualification_title: lc.qualification,
-          center_name: lc.center_name || certConfig.certificate_default_center || 'GSFIN Legacy Registry',
+          center_name: resolvedCenterName,
           issuing_authority: 'Global Standards for Food Industries (GSFIN)',
           issued_at: issueDate,
           valid_until: validUntil,
