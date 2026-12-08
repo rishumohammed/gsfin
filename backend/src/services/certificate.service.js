@@ -156,9 +156,9 @@ export class CertificateService {
 
     return new Promise((resolve, reject) => {
       try {
-        // Landscape A4 (297mm x 210mm -> 841.89 pt x 595.28 pt)
+        // Portrait A4 (210mm x 297mm -> 595.28 pt x 841.89 pt)
         const doc = new PDFDocument({
-          layout: 'landscape',
+          layout: 'portrait',
           size: 'A4',
           margin: 0,
         });
@@ -202,116 +202,112 @@ export class CertificateService {
           }
         });
 
-        const W = 841.89;
-        const H = 595.28;
+        const W = 595.28;
+        const H = 841.89;
+        const padX = 44;
 
         // 1. White Page Background
         doc.rect(0, 0, W, H).fill('#FFFFFF');
 
-        // 2. Left Side Strip (126 pt wide)
-        const sideW = 126;
-        const upperH = H - 112.5;
+        // 2. Top Red & Black Brand Header Band (84 pt tall)
+        const bandH = 84;
+        const blackW = 128;
+        const redW = W - blackW;
 
-        // 2a. Upper Red Section
-        doc.rect(0, 0, sideW, upperH).fill(RED);
-
-        // Rotated Title Text (-90 degrees)
-        doc.save();
-        doc.translate(sideW / 2, upperH / 2);
-        doc.rotate(-90);
+        // 2a. Left Red Section with Exam Title
+        doc.rect(0, 0, redW, bandH).fill(RED);
         const titleLen = eName.length;
-        const rotatedFontSize = titleLen > 24 ? 38 : (titleLen > 16 ? 46 : 52);
-        doc.fontSize(rotatedFontSize).fillColor('#FFFFFF').font('Times-Bold')
-           .text(eName, -240, -rotatedFontSize / 2 + 5, {
-             width: 480,
-             align: 'center',
-             characterSpacing: 0.5
+        const bandFontSize = titleLen > 28 ? 19 : (titleLen > 18 ? 22 : 25);
+        doc.fontSize(bandFontSize).fillColor('#FFFFFF').font('Times-Bold')
+           .text(eName, 28, (bandH - bandFontSize) / 2 - 2, {
+             width: redW - 44,
+             align: 'left'
            });
-        doc.restore();
 
-        // 2b. Lower Black Section (112.5 pt high)
-        doc.rect(0, upperH, sideW, 112.5).fill(BLACK);
-        doc.fontSize(26).fillColor('#FFFFFF').font('Times-Bold')
-           .text('GSFIN', 0, upperH + 42, {
-             width: sideW,
+        // 2b. Right Black Section with GSFIN
+        doc.rect(redW, 0, blackW, bandH).fill(BLACK);
+        doc.fontSize(22).fillColor('#FFFFFF').font('Times-Bold')
+           .text('GSFIN', redW, (bandH - 22) / 2 - 2, {
+             width: blackW,
              align: 'center',
              characterSpacing: 1.5
            });
 
-        // 3. Top Row (Logo & Certificate No)
-        const contentLeftX = 186;
+        // 3. Centered Logo & Certificate No
+        let curTopY = bandH + 38;
         if (config.logoAbsPath && fsSync.existsSync(config.logoAbsPath)) {
           try {
-            doc.image(config.logoAbsPath, contentLeftX, 36, { height: 46, fit: [160, 46] });
+            doc.image(config.logoAbsPath, (W - 150) / 2, curTopY, { fit: [150, 46], align: 'center' });
           } catch (_) { /* fallback if logo format error */ }
         }
+        curTopY += 58;
 
-        doc.fontSize(9).fillColor(MUTE).font('Helvetica')
-           .text('CERTIFICATE NO.', 540, 40, { width: 248, align: 'right' });
+        doc.fontSize(8.5).fillColor(MUTE).font('Helvetica')
+           .text('CERTIFICATE NO.', 0, curTopY, { width: W, align: 'center', characterSpacing: 0.8 });
         doc.fontSize(11).fillColor(INK).font('Helvetica-Bold')
-           .text(certNo, 540, 52, { width: 248, align: 'right', characterSpacing: 0.5 });
+           .text(certNo, 0, curTopY + 12, { width: W, align: 'center', characterSpacing: 0.5 });
 
-        // 4. Body Content
-        doc.fontSize(16).fillColor(RED).font('Times-Italic')
-           .text('Certificate of Completion', contentLeftX, 110);
+        // 4. Centered Body Content
+        doc.fontSize(18).fillColor(RED).font('Times-Italic')
+           .text('Certificate of Completion', 0, curTopY + 58, { width: W, align: 'center' });
 
-        doc.fontSize(10).fillColor(MUTE).font('Helvetica')
-           .text('THIS IS PROUDLY PRESENTED TO', contentLeftX, 134, { characterSpacing: 0.8 });
+        doc.fontSize(9.5).fillColor(MUTE).font('Helvetica')
+           .text('THIS IS PROUDLY PRESENTED TO', 0, curTopY + 94, { width: W, align: 'center', characterSpacing: 1 });
 
         const nameLen = cName.length;
-        const nameFontSize = nameLen > 24 ? 44 : (nameLen > 18 ? 50 : 56);
+        const nameFontSize = nameLen > 24 ? 34 : (nameLen > 18 ? 40 : 44);
         doc.fontSize(nameFontSize).fillColor(INK).font('Times-Roman')
-           .text(cName, contentLeftX, 150, { width: 590 });
+           .text(cName, padX, curTopY + 114, { width: W - padX * 2, align: 'center' });
 
-        const lineY = 150 + nameFontSize + 12;
-        doc.rect(contentLeftX, lineY, 72, 2.5).fill(RED);
+        const lineY = curTopY + 114 + nameFontSize + 20;
+        doc.rect((W - 72) / 2, lineY, 72, 2.5).fill(RED);
 
-        const descY = lineY + 14;
-        doc.fontSize(10.5).fillColor(MUTE).font('Helvetica')
+        const descY = lineY + 20;
+        doc.fontSize(11).fillColor(MUTE).font('Helvetica')
            .text(
              'for successfully completing the prescribed examination and demonstrating professional competence in accordance with the Global Standards for Food Industries.',
-             contentLeftX, descY, { width: 420, lineGap: 3 }
+             (W - 390) / 2, descY, { width: 390, align: 'center', lineGap: 3.5 }
            );
 
-        const stdY = descY + 42;
-        doc.fontSize(28).fillColor(INK).font('Times-Bold')
-           .text(eName, contentLeftX, stdY, { width: 520 });
+        const stdY = descY + 62;
+        doc.fontSize(26).fillColor(INK).font('Times-Bold')
+           .text(eName, padX, stdY, { width: W - padX * 2, align: 'center' });
 
-        // 5. Footer Row (Signatory, Seal, Registry)
+        // 5. Footer Row (Signatory Left, Seal Center, Registry Right)
+        const footTopY = H - 158;
+
         // Signatory (Left)
         if (config.sig1ImageAbsPath && fsSync.existsSync(config.sig1ImageAbsPath)) {
           try {
-            doc.image(config.sig1ImageAbsPath, contentLeftX, 418, { height: 32, fit: [140, 32] });
+            doc.image(config.sig1ImageAbsPath, padX, footTopY, { height: 30, fit: [135, 30] });
           } catch (_) {}
         } else {
-          doc.fontSize(18).fillColor(INK).font('Times-Italic')
-             .text(sigNameStr, contentLeftX, 426);
+          doc.fontSize(16).fillColor(INK).font('Times-Italic')
+             .text(sigNameStr, padX, footTopY + 6, { width: 150 });
         }
-        doc.moveTo(contentLeftX, 450).lineTo(contentLeftX + 135, 450).lineWidth(0.8).stroke(INK);
-        doc.fontSize(8.5).fillColor(MUTE).font('Helvetica')
-           .text(`${sigTitleStr}\nGSFIN Examination Board`, contentLeftX, 456, { lineGap: 2 });
+        doc.moveTo(padX, footTopY + 32).lineTo(padX + 145, footTopY + 32).lineWidth(0.8).stroke(INK);
+        doc.fontSize(8).fillColor(MUTE).font('Helvetica')
+           .text(`${sigTitleStr}\nGSFIN Examination Board`, padX, footTopY + 38, { width: 155, lineGap: 2 });
 
         // Official Security Seal (Center)
-        const cx = 430;
-        const cy = 460;
+        const cx = W / 2 - 20;
+        const cy = footTopY + 34;
         if (config.sealAbsPath && fsSync.existsSync(config.sealAbsPath)) {
           try {
-            doc.image(config.sealAbsPath, cx - 38, cy - 38, { width: 76, height: 76, fit: [76, 76] });
+            doc.image(config.sealAbsPath, cx - 36, cy - 36, { width: 72, height: 72, fit: [72, 72] });
           } catch (_) {}
         } else {
-          // Micro-security seal vector rendering
-          doc.circle(cx, cy, 38).lineWidth(1).dash(2, { space: 2 }).stroke(RED);
+          doc.circle(cx, cy, 36).lineWidth(1).dash(2, { space: 2 }).stroke(RED);
           doc.undash();
-          doc.circle(cx, cy, 35).lineWidth(0.8).stroke(INK);
-          doc.circle(cx, cy, 33).lineWidth(0.5).stroke(RED);
-          doc.circle(cx, cy, 24).fillAndStroke('#FFFFFF', RED);
-          doc.fontSize(8.5).fillColor(RED).font('Times-Bold')
-             .text('GSFIN', cx - 24, cy - 8, { width: 48, align: 'center' });
-          doc.fontSize(4.5).fillColor(MUTE).font('Helvetica-Bold')
-             .text('VERIFIED', cx - 24, cy + 2, { width: 48, align: 'center', characterSpacing: 1 });
+          doc.circle(cx, cy, 33).lineWidth(0.8).stroke(INK);
+          doc.circle(cx, cy, 31).lineWidth(0.5).stroke(RED);
+          doc.circle(cx, cy, 22).fillAndStroke('#FFFFFF', RED);
+          doc.fontSize(8).fillColor(RED).font('Times-Bold')
+             .text('GSFIN', cx - 22, cy - 7, { width: 44, align: 'center' });
+          doc.fontSize(4.2).fillColor(MUTE).font('Helvetica-Bold')
+             .text('VERIFIED', cx - 22, cy + 2, { width: 44, align: 'center', characterSpacing: 1 });
 
-          // Draw 3 crisp vector stars (avoids WinAnsi '& & &' glyph fallback)
-          const drawStar = (sx, sy, rOuter = 2.4, rInner = 1.0) => {
+          const drawStar = (sx, sy, rOuter = 2.2, rInner = 0.9) => {
             doc.save();
             for (let p = 0; p < 10; p++) {
               const r = p % 2 === 0 ? rOuter : rInner;
@@ -324,16 +320,14 @@ export class CertificateService {
             doc.closePath().fill(RED);
             doc.restore();
           };
-          drawStar(cx - 9, cy + 12);
-          drawStar(cx, cy + 12);
-          drawStar(cx + 9, cy + 12);
+          drawStar(cx - 8, cy + 11);
+          drawStar(cx, cy + 11);
+          drawStar(cx + 8, cy + 11);
         }
 
-        // Registry Data (Right) — measure key & value widths explicitly to avoid PDFKit continued+align overlap
-        const regX = 520;
-        const regW = 268;
-        const rightEdge = regX + regW;
-        let curY = 422;
+        // Registry Data (Right)
+        const rightEdge = W - padX;
+        let curY = footTopY + 4;
         const regEntries = [
           ['DATE OF ISSUANCE', issueDateStr],
           ['VALID THROUGH', validThroughStr],
@@ -342,21 +336,22 @@ export class CertificateService {
         ];
         for (const [k, v] of regEntries) {
           const keyText = `${k}  `;
-          doc.fontSize(8.5).font('Helvetica-Bold');
+          doc.fontSize(7.5).font('Helvetica-Bold');
           const valW = doc.widthOfString(v);
-          doc.fontSize(8.5).font('Helvetica');
+          doc.fontSize(7.5).font('Helvetica');
           const keyW = doc.widthOfString(keyText);
           doc.fillColor(MUTE).font('Helvetica').text(keyText, rightEdge - valW - keyW, curY, { lineBreak: false });
           doc.fillColor(INK).font('Helvetica-Bold').text(v, rightEdge - valW, curY, { lineBreak: false });
-          curY += 15;
+          curY += 14;
         }
 
         // 6. Bottom Security Tag Bar
-        doc.moveTo(contentLeftX, 526).lineTo(788, 526).lineWidth(0.8).stroke(LINE);
-        doc.fontSize(8).fillColor(MUTE).font('Helvetica')
-           .text('GSFIN / GLOBAL STANDARDS FOR FOOD INDUSTRIES • CODEX ALIMENTARIUS COMPLIANT', contentLeftX, 536);
-        doc.fontSize(8.5).fillColor(INK).font('Times-Italic')
-           .text(`Doc. Ref. ${docRefStr} • Security Hash: ${secHashStr}`, 480, 536, { width: 308, align: 'right' });
+        const barY = H - 64;
+        doc.moveTo(padX, barY).lineTo(W - padX, barY).lineWidth(0.8).stroke(LINE);
+        doc.fontSize(7.2).fillColor(MUTE).font('Helvetica')
+           .text('GSFIN / GLOBAL STANDARDS FOR FOOD INDUSTRIES • CODEX ALIMENTARIUS COMPLIANT', padX, barY + 10, { width: 310 });
+        doc.fontSize(7.5).fillColor(INK).font('Times-Italic')
+           .text(`Doc. Ref. ${docRefStr} • Security Hash: ${secHashStr}`, W - padX - 200, barY + 10, { width: 200, align: 'right' });
 
         doc.end();
       } catch (error) {
@@ -405,36 +400,36 @@ export class CertificateService {
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
 body{background:var(--stage);font-family:var(--sans);color:var(--ink);display:flex;align-items:center;justify-content:center;overflow:hidden;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
-#fit{width:1123px;height:794px;transform-origin:center}
-.page{position:relative;width:1123px;height:794px;background:var(--paper);display:grid;grid-template-columns:168px 1fr;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25)}
-.side{display:grid;grid-template-rows:1fr 150px}
-.side .r{background:var(--red);position:relative;overflow:hidden}
-.side .r span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-90deg);white-space:nowrap;font:700 76px/1 var(--serif);color:#fff;letter-spacing:.01em}
-.side .b{background:#000;display:grid;place-items:center;color:#fff;font:700 34px var(--serif);letter-spacing:.04em}
-.main{padding:52px 72px 40px 80px;display:flex;flex-direction:column}
-.top{display:flex;justify-content:space-between;align-items:flex-start}
-.top img{height:62px;display:block;object-fit:contain}
-.no{text-align:right;font-size:12px;color:var(--mute);line-height:1.5}
-.no b{display:block;font:600 15px var(--sans);color:var(--ink);letter-spacing:.04em}
-.body{flex:1;display:flex;flex-direction:column;justify-content:center}
-.kind{font:500 italic 22px var(--serif);color:var(--red);margin-bottom:34px}
-.lead{font-size:14px;color:var(--mute);margin-bottom:8px}
-.name{font:500 84px/1.02 var(--serif);letter-spacing:-.01em}
-.rule{width:96px;height:3px;background:var(--red);margin:30px 0 26px}
-.txt{font-size:15px;line-height:1.6;color:var(--mute);max-width:520px}
-.std{font:700 40px/1.1 var(--serif);margin:10px 0 12px}
-.foot{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
-.sig{width:210px;font-size:12px;color:var(--mute)}
-.sig i{display:block;font:italic 500 26px var(--serif);color:var(--ink);padding-bottom:4px;border-bottom:1px solid var(--ink);margin-bottom:6px}
-.seal{width:118px;height:118px}
-.reg{text-align:right;font-size:12px;color:var(--mute);line-height:1.6}
+#fit{width:794px;height:1123px;transform-origin:center}
+.page{position:relative;width:794px;height:1123px;background:var(--paper);display:grid;grid-template-rows:110px 1fr;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.top-band{display:grid;grid-template-columns:1fr 170px;width:100%;height:110px}
+.top-band .r{background:var(--red);display:flex;align-items:center;padding:0 36px;overflow:hidden}
+.top-band .r span{font:700 32px/1.1 var(--serif);color:#fff;letter-spacing:.01em}
+.top-band .b{background:#000;display:grid;place-items:center;color:#fff;font:700 28px var(--serif);letter-spacing:.06em}
+.main{padding:44px 52px 34px;display:flex;flex-direction:column;justify-content:space-between;text-align:center}
+.top{display:flex;flex-direction:column;align-items:center;gap:14px}
+.top img{height:58px;display:block;object-fit:contain}
+.no{text-align:center;font-size:11px;color:var(--mute);line-height:1.45;letter-spacing:.08em}
+.no b{display:block;font:600 14px var(--sans);color:var(--ink);letter-spacing:.05em;margin-top:2px}
+.body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 0}
+.kind{font:500 italic 24px var(--serif);color:var(--red);margin-bottom:26px}
+.lead{font-size:13px;color:var(--mute);margin-bottom:10px;letter-spacing:.1em}
+.name{font:500 58px/1.08 var(--serif);letter-spacing:-.01em;max-width:660px}
+.rule{width:96px;height:3px;background:var(--red);margin:26px auto 24px}
+.txt{font-size:14.5px;line-height:1.65;color:var(--mute);max-width:520px;margin:0 auto}
+.std{font:700 34px/1.15 var(--serif);margin:18px 0 6px}
+.foot{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;text-align:left}
+.sig{width:200px;font-size:11.5px;color:var(--mute)}
+.sig i{display:block;font:italic 500 24px var(--serif);color:var(--ink);padding-bottom:4px;border-bottom:1px solid var(--ink);margin-bottom:6px}
+.seal{width:110px;height:110px}
+.reg{text-align:right;font-size:11.5px;color:var(--mute);line-height:1.6}
 .reg b{color:var(--ink);font-weight:600}
-.tag{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display:flex;justify-content:space-between;font-size:11.5px;color:var(--mute)}
-.tag em{font:italic 500 13px var(--serif);color:var(--ink)}
-@media print{@page{size:297mm 210mm;margin:0}html,body{height:auto;background:#fff;overflow:visible;display:block;padding:0}#fit{transform:none!important;width:297mm;height:210mm}.page{width:297mm;height:210mm;box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.tag{margin-top:22px;padding-top:14px;border-top:1px solid var(--line);display:flex;justify-content:space-between;font-size:11px;color:var(--mute);text-align:left}
+.tag em{font:italic 500 12.5px var(--serif);color:var(--ink)}
+@media print{@page{size:210mm 297mm;margin:0}html,body{height:auto;background:#fff;overflow:visible;display:block;padding:0}#fit{transform:none!important;width:210mm;height:297mm}.page{width:210mm;height:297mm;box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
 <div id="fit"><div class="page">
- <aside class="side"><div class="r"><span>${examTitle}</span></div><div class="b">GSFIN</div></aside>
+ <header class="top-band"><div class="r"><span>${examTitle}</span></div><div class="b">GSFIN</div></header>
  <main class="main">
   <div class="top"><img alt="GSFIN – Global Standards for Food Industries" src="${logoDataUrl}">
   <div class="no">CERTIFICATE NO.<b>${certificateNumber}</b></div></div>

@@ -111,7 +111,7 @@
               <i class="mdi mdi-eye-outline text-emerald text-xl"></i>
               <h3 class="panel-title">Live Certificate Preview</h3>
             </div>
-            <span class="preview-badge">A4 Standard Format</span>
+            <span class="preview-badge">A4 Portrait Format</span>
           </div>
 
           <div class="preview-frame flex-1 flex items-center justify-center">

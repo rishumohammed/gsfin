@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { pool } from '../db/connection.js';
 import { CONTACT_STATUS } from '@aems/shared';
 import { ensureQualificationsTable } from '../services/qualification-seeder.service.js';
+import { ensureLegacyCertificatesTable } from '../services/legacy-certificates.service.js';
 
 const router = express.Router();
 
@@ -379,6 +380,52 @@ router.get('/certificates/verify', async (req, res) => {
         pdf_url: c.pdf_url,
         status: 'active'
       });
+    }
+
+    // 3. Search in isolated legacy_certificates registry
+    try {
+      await ensureLegacyCertificatesTable();
+      const [legacyCerts] = await pool.query(
+        `SELECT id, certificate_id, student_name, qualification, score, center_name, issued_at, status, created_at
+         FROM legacy_certificates
+         WHERE certificate_id = ?
+         LIMIT 1`,
+        [code]
+      );
+
+      if (legacyCerts.length > 0) {
+        const lc = legacyCerts[0];
+        if (lc.status === 'revoked') {
+          return res.status(404).json({
+            valid: false,
+            status: 'revoked',
+            message: 'This certificate credential has been revoked and is no longer valid.'
+          });
+        }
+
+        const issueDate = lc.issued_at
+          ? new Date(lc.issued_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+          : 'Legacy Verified Record';
+        const scoreStr = lc.score !== null && lc.score !== undefined && String(lc.score).trim() !== ''
+          ? `Passed (Score: ${lc.score})`
+          : 'Passed (Certified)';
+
+        return res.json({
+          valid: true,
+          cert_number: lc.certificate_id,
+          student_name: lc.student_name,
+          qualification_title: lc.qualification,
+          center_name: lc.center_name || 'GSFIN Legacy Registry',
+          issuing_authority: 'Global Standards for Food Industries (GSFIN)',
+          issued_at: issueDate,
+          grade: scoreStr,
+          pdf_url: null,
+          is_legacy: true,
+          status: 'active'
+        });
+      }
+    } catch (legacyErr) {
+      console.warn('Legacy certificate verification lookup warning:', legacyErr.message);
     }
 
     // Not found in registry

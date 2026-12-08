@@ -3,17 +3,17 @@
     <div class="cert-scalable-container" :style="containerStyle">
       <div id="fit" class="cert-page-fit" :style="fitTransformStyle">
         <div class="page">
-          <!-- 1. Left Vertical Banner Strip -->
-          <aside class="side">
+          <!-- 1. Top Red & Black Brand Header Band -->
+          <header class="top-band">
             <div class="r">
               <span>{{ displayExamTitle }}</span>
             </div>
             <div class="b">GSFIN</div>
-          </aside>
+          </header>
 
-          <!-- 2. Main Certificate Body -->
+          <!-- 2. Main Certificate Body (Centered Editorial) -->
           <main class="main">
-            <!-- Top Header: Official Logo & Certificate Number -->
+            <!-- Top Row: Official Logo & Certificate Number -->
             <div class="top">
               <img
                 :src="logoSrc"
@@ -150,7 +150,7 @@ const updateScale = () => {
   if (!wrapperRef.value) return;
   const parentWidth = wrapperRef.value.clientWidth;
   if (parentWidth > 0) {
-    scale.value = Math.min(1, parentWidth / 1123);
+    scale.value = Math.min(1, parentWidth / 794);
   }
 };
 
@@ -171,8 +171,8 @@ onBeforeUnmount(() => {
 });
 
 const containerStyle = computed(() => ({
-  width: `${1123 * scale.value}px`,
-  height: `${794 * scale.value}px`,
+  width: `${794 * scale.value}px`,
+  height: `${1123 * scale.value}px`,
   position: 'relative' as const,
   overflow: 'hidden' as const
 }));
@@ -290,8 +290,8 @@ const logoSrc = computed(() => {
 }
 
 .cert-page-fit {
-  width: 1123px;
-  height: 794px;
+  width: 794px;
+  height: 1123px;
   position: absolute;
   top: 0;
   left: 0;
@@ -299,58 +299,58 @@ const logoSrc = computed(() => {
 
 .page {
   position: relative;
-  width: 1123px;
-  height: 794px;
+  width: 794px;
+  height: 1123px;
   background: #ffffff;
   display: grid;
-  grid-template-columns: 168px 1fr;
+  grid-template-rows: 110px 1fr;
   overflow: hidden;
   box-sizing: border-box;
   font-family: "Hanken Grotesk", system-ui, -apple-system, sans-serif;
   color: #1a1a1a;
-  text-align: left;
+  text-align: center;
 }
 
-/* Left Vertical Strip */
-.side {
+/* Top Red & Black Header Band */
+.top-band {
   display: grid;
-  grid-template-rows: 1fr 150px;
+  grid-template-columns: 1fr 170px;
+  width: 100%;
+  height: 110px;
 }
 
-.side .r {
+.top-band .r {
   background: #E4202A;
-  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 36px;
   overflow: hidden;
 }
 
-.side .r span {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%) rotate(-90deg);
-  white-space: nowrap;
+.top-band .r span {
   font-family: "Playfair Display", Georgia, serif;
   font-weight: 700;
-  font-size: 76px;
-  line-height: 1;
+  font-size: 32px;
+  line-height: 1.1;
   color: #ffffff;
   letter-spacing: 0.01em;
+  text-align: left;
 }
 
-.side .b {
+.top-band .b {
   background: #000000;
   display: grid;
   place-items: center;
   color: #ffffff;
   font-family: "Playfair Display", Georgia, serif;
   font-weight: 700;
-  font-size: 34px;
-  letter-spacing: 0.04em;
+  font-size: 28px;
+  letter-spacing: 0.06em;
 }
 
 /* Main Certificate Surface */
 .main {
-  padding: 52px 72px 40px 80px;
+  padding: 44px 52px 34px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -359,31 +359,32 @@ const logoSrc = computed(() => {
 
 .top {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
 }
 
 .brand-logo {
-  height: 62px;
+  height: 58px;
   display: block;
   object-fit: contain;
 }
 
 .no {
-  text-align: right;
-  font-size: 12px;
+  text-align: center;
+  font-size: 11px;
   color: #6b6b6b;
-  line-height: 1.5;
-  letter-spacing: 0.05em;
+  line-height: 1.45;
+  letter-spacing: 0.08em;
 }
 
 .no b {
   display: block;
   font-family: "Hanken Grotesk", system-ui, sans-serif;
   font-weight: 600;
-  font-size: 15px;
+  font-size: 14px;
   color: #1a1a1a;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   margin-top: 2px;
 }
 
@@ -391,59 +392,61 @@ const logoSrc = computed(() => {
   flex: 1;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
-  margin-top: 10px;
+  padding: 20px 0;
 }
 
 .kind {
   font-family: "Playfair Display", Georgia, serif;
   font-weight: 500;
   font-style: italic;
-  font-size: 22px;
+  font-size: 24px;
   color: #E4202A;
-  margin-bottom: 24px;
+  margin-bottom: 26px;
 }
 
 .lead {
-  font-size: 13.5px;
+  font-size: 13px;
   color: #6b6b6b;
-  margin-bottom: 8px;
-  letter-spacing: 0.06em;
+  margin-bottom: 10px;
+  letter-spacing: 0.1em;
   font-weight: 500;
 }
 
 .name {
   font-family: "Playfair Display", Georgia, serif;
   font-weight: 500;
-  font-size: 80px;
-  line-height: 1.02;
+  font-size: 58px;
+  line-height: 1.08;
   letter-spacing: -0.01em;
   color: #1a1a1a;
   margin: 0;
+  max-width: 660px;
 }
 
 .rule {
   width: 96px;
   height: 3px;
   background: #E4202A;
-  margin: 26px 0 22px;
+  margin: 26px auto 24px;
 }
 
 .txt {
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: 14.5px;
+  line-height: 1.65;
   color: #6b6b6b;
-  max-width: 540px;
-  margin: 0;
+  max-width: 520px;
+  margin: 0 auto;
 }
 
 .std {
   font-family: "Playfair Display", Georgia, serif;
   font-weight: 700;
-  font-size: 38px;
-  line-height: 1.1;
+  font-size: 34px;
+  line-height: 1.15;
   color: #1a1a1a;
-  margin: 10px 0 6px;
+  margin: 18px 0 6px;
 }
 
 /* Footer Section */
@@ -451,13 +454,14 @@ const logoSrc = computed(() => {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 24px;
-  margin-top: 20px;
+  gap: 18px;
+  margin-top: 16px;
+  text-align: left;
 }
 
 .sig {
-  width: 220px;
-  font-size: 12px;
+  width: 200px;
+  font-size: 11.5px;
   color: #6b6b6b;
   line-height: 1.4;
 }
@@ -535,7 +539,7 @@ const logoSrc = computed(() => {
 
 @media print {
   @page {
-    size: 297mm 210mm;
+    size: 210mm 297mm;
     margin: 0;
   }
   html, body {
@@ -549,12 +553,12 @@ const logoSrc = computed(() => {
   }
   .cert-page-fit {
     transform: none !important;
-    width: 297mm !important;
-    height: 210mm !important;
+    width: 210mm !important;
+    height: 297mm !important;
   }
   .page {
-    width: 297mm !important;
-    height: 210mm !important;
+    width: 210mm !important;
+    height: 297mm !important;
     box-shadow: none !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;

@@ -9,6 +9,9 @@
         </div>
 
         <div class="header-actions">
+          <button v-if="canManage" class="btn-glass" @click="showLegacyImportModal = true">
+            <i class="mdi mdi-database-import-outline"></i> Import Legacy CSV
+          </button>
           <NuxtLink to="/dashboard/admin/certificate-template" class="btn-glass">
             <i class="mdi mdi-palette-outline"></i> Template Editor
           </NuxtLink>
@@ -67,6 +70,7 @@
 
       <!-- Modal Container -->
       <IssueCertificateModal v-model="showIssueModal" @issued="loadCerts" />
+      <LegacyCertImportModal v-model="showLegacyImportModal" @imported="onLegacyImported" />
 
       <!-- ═══ MAIN CERTIFICATES & PARTNER CARD CONTAINER ═══ -->
       <div class="panel-card">
@@ -86,6 +90,12 @@
                 @click="viewMode = 'table'"
               >
                 <i class="mdi mdi-table"></i> All Certificates ({{ certs.length }})
+              </button>
+              <button
+                :class="['view-mode-btn', viewMode === 'legacy' ? 'active' : '']"
+                @click="switchToLegacyTab"
+              >
+                <i class="mdi mdi-archive-outline"></i> Legacy Certificates ({{ legacyStats.total }})
               </button>
             </div>
 
@@ -113,6 +123,9 @@
           <span class="count-badge">
             <template v-if="viewMode === 'partners'">
               {{ filteredPartners.length }} Partner Centers ({{ totalFilteredCerts }} Certs)
+            </template>
+            <template v-else-if="viewMode === 'legacy'">
+              Total: {{ legacyTotal }} Legacy Certificates
             </template>
             <template v-else>
               Total: {{ filteredCerts.length }} Certificates
@@ -218,7 +231,7 @@
         <!-- ═══════════════════════════════════════════════════════ -->
         <!-- VIEW 2: FLAT ALL CERTIFICATES DATA TABLE                -->
         <!-- ═══════════════════════════════════════════════════════ -->
-        <div v-else class="table-responsive">
+        <div v-else-if="viewMode === 'table'" class="table-responsive">
           <table class="gsfin-table">
             <thead>
               <tr>
@@ -313,6 +326,106 @@
             :per-page-options="[10, 25, 50, 100]"
           />
         </div>
+
+        <!-- ═══════════════════════════════════════════════════════ -->
+        <!-- VIEW 3: SEPARATE LEGACY CERTIFICATES REGISTRY          -->
+        <!-- ═══════════════════════════════════════════════════════ -->
+        <div v-else-if="viewMode === 'legacy'" class="table-scroll-wrap">
+          <div v-if="legacyLoading" class="panel-loading-state">
+            <span class="spinner-sm-red"></span> Loading Legacy Certificates...
+          </div>
+
+          <div v-else-if="legacyCerts.length === 0" class="panel-empty-state">
+            <i class="mdi mdi-archive-outline text-4xl block mb-2 text-slate-400"></i>
+            <div class="font-semibold text-slate-700">No Legacy Certificates Found</div>
+            <div class="text-sm text-slate-500">
+              Use "Import Legacy CSV" to load old certificate records for verification.
+            </div>
+          </div>
+
+          <table v-else class="modern-table">
+            <thead>
+              <tr>
+                <th>Certificate ID</th>
+                <th>Student Name</th>
+                <th>Qualification</th>
+                <th>Score</th>
+                <th>Status</th>
+                <th>Imported</th>
+                <th class="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in legacyCerts" :key="item.id">
+                <td>
+                  <div class="cert-id-badge">
+                    <i class="mdi mdi-certificate-outline text-red"></i>
+                    <span class="font-mono font-semibold">{{ item.certificate_id }}</span>
+                    <button
+                      type="button"
+                      class="btn-copy-inline"
+                      @click="copyToClipboard(item.certificate_id)"
+                      title="Copy Certificate ID"
+                    >
+                      <i :class="['mdi', copySuccessId === item.certificate_id ? 'mdi-check text-emerald' : 'mdi-content-copy']"></i>
+                    </button>
+                  </div>
+                </td>
+                <td>
+                  <div class="student-cell">
+                    <div class="avatar-circle-sm">{{ getInitials(item.student_name) }}</div>
+                    <div class="font-semibold text-slate-900">{{ item.student_name }}</div>
+                  </div>
+                </td>
+                <td>
+                  <span class="text-slate-700 font-medium">{{ item.qualification }}</span>
+                </td>
+                <td>
+                  <span class="text-slate-600">{{ item.score || '-' }}</span>
+                </td>
+                <td>
+                  <span :class="['status-pill', item.status === 'active' ? 'status-active' : 'status-revoked']">
+                    <span class="status-dot"></span>
+                    {{ item.status === 'active' ? 'Active' : 'Revoked' }}
+                  </span>
+                </td>
+                <td>
+                  <span class="text-slate-500 text-xs">{{ formatDate(item.created_at) }}</span>
+                </td>
+                <td>
+                  <div class="row-actions-right">
+                    <button
+                      v-if="canManage"
+                      type="button"
+                      :class="['btn-icon-action', item.status === 'active' ? 'btn-icon-danger' : 'btn-icon-warn']"
+                      :title="item.status === 'active' ? 'Revoke Certificate' : 'Restore Certificate'"
+                      @click="toggleLegacyStatus(item)"
+                    >
+                      <i :class="['mdi', item.status === 'active' ? 'mdi-close-circle-outline' : 'mdi-restore']"></i>
+                    </button>
+                    <button
+                      v-if="canManage"
+                      type="button"
+                      class="btn-icon-action btn-icon-danger"
+                      title="Delete Legacy Record"
+                      @click="deleteLegacyCert(item)"
+                    >
+                      <i class="mdi mdi-delete-outline"></i>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <AppPagination
+            v-if="legacyTotal > 0"
+            v-model="legacyPage"
+            v-model:items-per-page="legacyPerPage"
+            :total-items="legacyTotal"
+            :per-page-options="[25, 50, 100]"
+          />
+        </div>
       </div>
 
     </div>
@@ -324,6 +437,7 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { useApi } from '@/composables/useApi';
 import { useAuthStore } from '@/stores/auth';
 import IssueCertificateModal from '@/components/admin/IssueCertificateModal.vue';
+import LegacyCertImportModal from '@/components/LegacyCertImportModal.vue';
 import AppPagination from '@/components/common/AppPagination.vue';
 
 definePageMeta({
@@ -339,9 +453,17 @@ const certs = ref<any[]>([]);
 const partnerTree = ref<any[]>([]);
 const loading = ref(false);
 const showIssueModal = ref(false);
+const showLegacyImportModal = ref(false);
 const search = ref('');
 const statusFilter = ref('All');
-const viewMode = ref<'partners' | 'table'>('partners');
+const viewMode = ref<'partners' | 'table' | 'legacy'>('partners');
+
+const legacyCerts = ref<any[]>([]);
+const legacyLoading = ref(false);
+const legacyPage = ref(1);
+const legacyPerPage = ref(50);
+const legacyTotal = ref(0);
+const legacyStats = ref({ total: 0, active: 0, revoked: 0 });
 const copySuccessId = ref<string | null>(null);
 
 const canManage = computed(() => {
@@ -641,8 +763,82 @@ const formatDate = (dateStr: string) => {
   return new Date(dateStr).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 };
 
+const loadLegacyCerts = async () => {
+  legacyLoading.value = true;
+  try {
+    const statusParam = statusFilter.value === 'All' ? 'all' : statusFilter.value;
+    const { data } = await api.get('/main-admin/legacy-certificates', {
+      params: {
+        search: search.value.trim(),
+        status: statusParam,
+        page: legacyPage.value,
+        limit: legacyPerPage.value
+      }
+    });
+    legacyCerts.value = data?.items || [];
+    legacyTotal.value = Number(data?.total || 0);
+    if (data?.stats) {
+      legacyStats.value = data.stats;
+    }
+  } catch (err) {
+    console.error('Failed to load legacy certificates:', err);
+  } finally {
+    legacyLoading.value = false;
+  }
+};
+
+const switchToLegacyTab = () => {
+  viewMode.value = 'legacy';
+  loadLegacyCerts();
+};
+
+const onLegacyImported = () => {
+  viewMode.value = 'legacy';
+  legacyPage.value = 1;
+  loadLegacyCerts();
+};
+
+const toggleLegacyStatus = async (item: any) => {
+  const nextStatus = item.status === 'active' ? 'revoked' : 'active';
+  const actionLabel = nextStatus === 'revoked' ? 'revoke' : 'restore';
+  if (!confirm(`Are you sure you want to ${actionLabel} legacy certificate ${item.certificate_id}?`)) return;
+  try {
+    await api.patch(`/main-admin/legacy-certificates/${item.id}/status`, { status: nextStatus });
+    await loadLegacyCerts();
+  } catch (err) {
+    alert(`Failed to ${actionLabel} legacy certificate`);
+  }
+};
+
+const deleteLegacyCert = async (item: any) => {
+  if (!confirm(`Delete legacy certificate ${item.certificate_id} (${item.student_name})?`)) return;
+  try {
+    await api.delete(`/main-admin/legacy-certificates/${item.id}`);
+    await loadLegacyCerts();
+  } catch (err) {
+    alert('Failed to delete legacy certificate');
+  }
+};
+
+let legacySearchTimer: ReturnType<typeof setTimeout> | null = null;
+watch([search, statusFilter], () => {
+  if (viewMode.value !== 'legacy') return;
+  legacyPage.value = 1;
+  if (legacySearchTimer) clearTimeout(legacySearchTimer);
+  legacySearchTimer = setTimeout(() => {
+    loadLegacyCerts();
+  }, 250);
+});
+
+watch([legacyPage, legacyPerPage], () => {
+  if (viewMode.value === 'legacy') {
+    loadLegacyCerts();
+  }
+});
+
 onMounted(() => {
   loadCerts();
+  loadLegacyCerts();
 });
 </script>
 

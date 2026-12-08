@@ -9,6 +9,7 @@ import { authenticateJWT, authorizeRoles } from '../middleware/auth.js';
 import emailService from '../services/email.service.js';
 import { WalletService } from '../services/wallet.service.js';
 import { CertificateService } from '../services/certificate.service.js';
+import { ensureLegacyCertificatesTable, bulkImportLegacyCertificates } from '../services/legacy-certificates.service.js';
 import { getFrontendUrl } from '../utils/url-helper.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1670,6 +1671,120 @@ router.get('/certificates/:certNumber/download', async (req, res) => {
   } catch (error) {
     console.error('Download certificate error:', error);
     res.status(500).json({ message: error.message });
+  }
+});
+
+// ─── Legacy Certificates (Isolated Registry for Verification Only) ───────────
+
+router.get('/legacy-certificates', async (req, res) => {
+  try {
+    await ensureLegacyCertificatesTable();
+    const { search = '', status = 'all', page = 1, limit = 50 } = req.query;
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
+    const offset = (pageNum - 1) * limitNum;
+
+    let where = 'WHERE 1=1';
+    const params = [];
+
+    if (status === 'active' || status === 'revoked') {
+      where += ' AND status = ?';
+      params.push(status);
+    }
+
+    const q = String(search || '').trim();
+    if (q) {
+      where += ' AND (certificate_id LIKE ? OR student_name LIKE ? OR qualification LIKE ?)';
+      const like = `%${q}%`;
+      params.push(like, like, like);
+    }
+
+    const [[countRow]] = await pool.query(
+      `SELECT COUNT(*) as total FROM legacy_certificates ${where}`,
+      params
+    );
+    const [rows] = await pool.query(
+      `SELECT id, certificate_id, student_name, qualification, score, center_name, issued_at, status, created_at
+       FROM legacy_certificates
+       ${where}
+       ORDER BY created_at DESC, certificate_id ASC
+       LIMIT ? OFFSET ?`,
+      [...params, limitNum, offset]
+    );
+
+    const [[statsRow]] = await pool.query(
+      `SELECT COUNT(*) as total,
+              SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active_count,
+              SUM(CASE WHEN status = 'revoked' THEN 1 ELSE 0 END) as revoked_count
+       FROM legacy_certificates`
+    );
+
+    res.json({
+      items: rows,
+      total: Number(countRow?.total || 0),
+      page: pageNum,
+      limit: limitNum,
+      stats: {
+        total: Number(statsRow?.total || 0),
+        active: Number(statsRow?.active_count || 0),
+        revoked: Number(statsRow?.revoked_count || 0)
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching legacy certificates:', error);
+    res.status(500).json({ message: 'Failed to fetch legacy certificates.' });
+  }
+});
+
+router.post('/legacy-certificates/bulk-import', async (req, res) => {
+  try {
+    const { rows, duplicateMode = 'skip' } = req.body || {};
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return res.status(400).json({ message: 'No certificate rows provided for import.' });
+    }
+    const mode = duplicateMode === 'update' ? 'update' : 'skip';
+    const summary = await bulkImportLegacyCertificates(rows, mode, req.user?.id || null);
+    res.json(summary);
+  } catch (error) {
+    console.error('Error bulk importing legacy certificates:', error);
+    res.status(500).json({ message: error.message || 'Failed to bulk import legacy certificates.' });
+  }
+});
+
+router.patch('/legacy-certificates/:id/status', async (req, res) => {
+  try {
+    await ensureLegacyCertificatesTable();
+    const { id } = req.params;
+    const { status } = req.body || {};
+    if (status !== 'active' && status !== 'revoked') {
+      return res.status(400).json({ message: 'Status must be "active" or "revoked".' });
+    }
+    const [result] = await pool.query(
+      'UPDATE legacy_certificates SET status = ? WHERE id = ?',
+      [status, id]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Legacy certificate not found.' });
+    }
+    res.json({ id, status });
+  } catch (error) {
+    console.error('Error updating legacy certificate status:', error);
+    res.status(500).json({ message: 'Failed to update legacy certificate status.' });
+  }
+});
+
+router.delete('/legacy-certificates/:id', async (req, res) => {
+  try {
+    await ensureLegacyCertificatesTable();
+    const { id } = req.params;
+    const [result] = await pool.query('DELETE FROM legacy_certificates WHERE id = ?', [id]);
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Legacy certificate not found.' });
+    }
+    res.json({ deleted: true, id });
+  } catch (error) {
+    console.error('Error deleting legacy certificate:', error);
+    res.status(500).json({ message: 'Failed to delete legacy certificate.' });
   }
 });
 
