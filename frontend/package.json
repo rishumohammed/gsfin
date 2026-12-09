@@ -38,6 +38,7 @@
     "nuxt": "3.11.2",
     "nuxt-icon": "^0.6.10",
     "papaparse": "^5.4.1",
+    "pdfjs-dist": "^6.5.438",
     "pinia": "^2.1.7",
     "qrcode.vue": "^3.8.1",
     "sass": "^1.72.0",

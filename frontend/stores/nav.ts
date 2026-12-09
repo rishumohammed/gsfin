@@ -46,10 +46,13 @@ export const useNavStore = defineStore('nav', {
       { label: 'Certificates', icon: 'mdi-file-certificate-outline', route: '/sub-center?tab=certificates', roles: ['sub_center_staff'], section: 'PARTNER PORTAL' },
       { label: 'Wallet', icon: 'mdi-wallet-outline', route: '/sub-center?tab=wallet', roles: ['sub_center_staff'], section: 'PARTNER PORTAL' },
 
+      // STUDENT PORTAL
+      { label: 'My Certificates', icon: 'mdi-certificate-outline', route: '/dashboard/student/certificates', roles: ['student'], section: 'STUDENT PORTAL' },
+
       // SETTINGS
       { label: 'Profile', icon: 'mdi-cog-outline', route: '/sub-center?tab=profile', roles: ['sub_center_staff'], section: 'SETTINGS' },
       { label: 'Settings', icon: 'mdi-cog-outline', route: '/dashboard/admin/settings', roles: ['super_admin', 'main_admin'], section: 'SETTINGS' },
-      { label: 'Logout', icon: 'mdi-logout-variant', action: 'logout', roles: ['super_admin', 'main_admin', 'sub_center_staff', 'sub_admin'], section: 'SETTINGS' },
+      { label: 'Logout', icon: 'mdi-logout-variant', action: 'logout', roles: ['super_admin', 'main_admin', 'sub_center_staff', 'sub_admin', 'student'], section: 'SETTINGS' },
     ] as NavItem[]
   }),
   getters: {
@@ -64,6 +67,7 @@ export const useNavStore = defineStore('nav', {
           if (item.label === 'Dashboard') {
             let roleRoute = '/dashboard/admin';
             if (role === 'sub_center_staff') roleRoute = '/sub-center?tab=dashboard';
+            if (role === 'student') roleRoute = '/dashboard/student/certificates';
             return { ...item, route: roleRoute };
           }
 

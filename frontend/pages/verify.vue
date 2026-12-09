@@ -53,76 +53,19 @@
                     <i class="mdi mdi-check-decagram me-1.5 text-emerald-500 text-lg"></i>
                     <span>VERIFIED &amp; AUTHENTIC QUALIFICATION</span>
                   </div>
-                  <span class="cert-code-text">Ref: {{ result.cert_number }}</span>
-                </div>
-
-                <div class="result-content-grid">
-
-                  <!-- Certificate Details Left -->
-                  <div class="cert-details-left">
-                    <div class="mb-4">
-                      <span class="meta-label-top">QUALIFICATION HOLDER</span>
-                      <h3 class="holder-name">{{ result.student_name }}</h3>
-                    </div>
-
-                    <div class="course-box">
-                      <div class="course-icon-bg">
-                        <i class="mdi mdi-certificate text-red-600 text-2xl"></i>
-                      </div>
-                      <div>
-                        <span class="meta-label">Qualification Program</span>
-                        <span class="course-title">{{ result.qualification_title }}</span>
-                      </div>
-                    </div>
-
-                    <!-- Key Metadata Grid -->
-                    <div class="meta-grid">
-                      <div class="meta-grid-item">
-                        <span class="meta-label">Issuing Authority</span>
-                        <span class="meta-val">{{ result.issuing_authority || 'Global Standards for Food Industries (GSFIN)' }}</span>
-                      </div>
-
-                      <div class="meta-grid-item">
-                        <span class="meta-label">Authorized Partner Center</span>
-                        <span class="meta-val">{{ result.center_name }}</span>
-                      </div>
-
-                      <div class="meta-grid-item">
-                        <span class="meta-label">Issue Date</span>
-                        <span class="meta-val">{{ result.issued_at }}</span>
-                      </div>
-
-                      <div class="meta-grid-item">
-                        <span class="meta-label">Grade / Result</span>
-                        <span class="meta-val text-emerald-600 font-semibold">{{ result.grade }}</span>
-                      </div>
-                    </div>
+                  <div class="d-flex flex-wrap align-center ga-2">
+                    <span class="cert-code-text me-2">Ref: {{ result.cert_number }}</span>
+                    <button class="btn-red text-xs py-2 px-4" @click="downloadCert">
+                      <i class="mdi mdi-download me-1"></i> Download PDF
+                    </button>
+                    <button class="btn-outline-dark text-xs py-2 px-4" @click="copyShareLink">
+                      <i class="mdi mdi-share-variant me-1"></i> Share Link
+                    </button>
                   </div>
-
-                  <!-- Digital Badge & Actions Right -->
-                  <div class="cert-details-right">
-                    <div class="qr-code-box">
-                      <div class="qr-placeholder">
-                        <i class="mdi mdi-qrcode text-5xl text-slate-800"></i>
-                      </div>
-                      <span class="qr-sub">Official Digital Record</span>
-                      <span class="qr-verified-tag"><i class="mdi mdi-shield-check me-1"></i> GSFIN Tamper-Proof Seal</span>
-                    </div>
-
-                    <div class="action-buttons-wrap">
-                      <button class="btn-red w-full justify-center text-sm py-2.5" @click="downloadCert">
-                        <i class="mdi mdi-download me-1.5"></i> Download PDF
-                      </button>
-                      <button class="btn-outline-dark w-full justify-center text-sm py-2.5" @click="copyShareLink">
-                        <i class="mdi mdi-share-variant me-1.5"></i> Share Link
-                      </button>
-                    </div>
-                  </div>
-
                 </div>
 
                 <!-- Live Official Digital Certificate Document Preview -->
-                <div class="mt-8 pt-6 border-t border-slate-100">
+                <div class="mt-4 pt-4">
                   <div class="flex items-center justify-between mb-4">
                     <div class="flex items-center gap-2">
                       <i class="mdi mdi-certificate text-red text-xl"></i>
@@ -132,16 +75,12 @@
                   </div>
                   
                   <div class="cert-preview-box">
-                    <CertificatePreview
-                      :config="result.config || {}"
-                      :candidate-name="result.student_name"
-                      :exam-title="result.qualification_title"
-                      :certificate-number="result.cert_number"
-                      :issue-date="result.issued_at"
-                      :valid-until="result.valid_until"
-                      :center-name="result.center_name"
-                      :verify-url="result.verify_url || `verify.gsfin.org/c/${(result.cert_number || '').replace(/[^a-zA-Z0-9]/g, '').slice(-4)}`"
-                    />
+                    <div class="a4-pdf-preview-wrap">
+                      <PdfCanvasPreview v-if="pdfBytes" :pdf-data="pdfBytes" />
+                      <div v-else class="d-flex align-center justify-center py-16 text-slate-400 text-sm">
+                        Loading certificate preview...
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -182,10 +121,10 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { useHead, useRoute } from '#imports';
+import { useHead, useRoute, useRuntimeConfig } from '#imports';
 import { useApi } from '@/composables/useApi';
 import { usePublicConfig } from '@/composables/usePublicConfig';
-import CertificatePreview from '@/components/CertificatePreview.vue';
+import PdfCanvasPreview from '@/components/PdfCanvasPreview.vue';
 
 useHead({
   title: 'Certificate Verification | GSFIN Official Credential Verification',
@@ -199,6 +138,7 @@ useHead({
 
 const route = useRoute();
 const api = useApi();
+const config = useRuntimeConfig();
 const { fullLogoUrl } = usePublicConfig();
 const currentYear = new Date().getFullYear();
 
@@ -206,6 +146,20 @@ const certCode = ref('');
 const loading = ref(false);
 const searched = ref(false);
 const result = ref<any>(null);
+const pdfBytes = ref<ArrayBuffer | null>(null);
+
+const loadPdfPreview = async (code: string) => {
+  pdfBytes.value = null;
+  if (!code) return;
+  try {
+    const res = await api.get(`/verify/${encodeURIComponent(code)}/pdf`, {
+      responseType: 'arraybuffer',
+    });
+    pdfBytes.value = res.data;
+  } catch (e) {
+    console.warn('Failed to load PDF preview:', e);
+  }
+};
 
 // Database of Sample Verified GSFIN Certificates
 const demoCertificates: Record<string, any> = {
@@ -249,6 +203,9 @@ const performVerification = async () => {
     const res: any = await api.get(`/public/certificates/verify?code=${encodeURIComponent(certCode.value.trim())}`);
     if (res && res.data) {
       result.value = res.data;
+      if (res.data.valid && res.data.cert_number) {
+        loadPdfPreview(res.data.cert_number);
+      }
     } else {
       result.value = { valid: false };
     }
@@ -261,7 +218,11 @@ const performVerification = async () => {
 };
 
 const downloadCert = () => {
-  if (result.value?.pdf_url) {
+  const code = result.value?.cert_number;
+  if (code) {
+    const base = String(config.public.apiBase || '').replace(/\/+$/, '');
+    window.open(`${base}/verify/${encodeURIComponent(code)}/pdf?download=1`, '_blank');
+  } else if (result.value?.pdf_url) {
     const url = result.value.pdf_url.startsWith('http') ? result.value.pdf_url : `${window.location.origin}${result.value.pdf_url.startsWith('/') ? '' : '/'}${result.value.pdf_url}`;
     window.open(url, '_blank');
   } else {
@@ -308,6 +269,24 @@ onMounted(() => {
 }
 
 .text-red { color: #E31B23 !important; }
+
+.a4-pdf-preview-wrap {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  aspect-ratio: 210 / 297;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  background: #ffffff;
+}
+
+.a4-pdf-preview-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
 
 /* ── Minimal Verification Hero Section ───────────────────────────── */
 .verify-hero {

@@ -10,6 +10,7 @@ export default defineNuxtRouteMiddleware((to, from) => {
     if (['super_admin', 'main_admin', 'sub_admin'].includes(role)) return navigateTo('/dashboard/admin');
     if (role === 'support_agent') return navigateTo('/dashboard/admin/chat');
     if (role === 'sub_center_staff') return navigateTo('/sub-center');
+    if (role === 'student') return navigateTo('/dashboard/student/certificates');
     return navigateTo('/dashboard/admin');
   }
 

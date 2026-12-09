@@ -1,30 +1,105 @@
-import PDFDocument from 'pdfkit';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
 import { pool } from '../db/connection.js';
+import { CERTIFICATE_LAYOUT } from '../config/certificate-layout.js';
+import { QrService } from './qr.service.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Ensure certificates output directory exists
 const certsDir = path.join(__dirname, '../../uploads/certificates');
 if (!fsSync.existsSync(certsDir)) {
   fsSync.mkdirSync(certsDir, { recursive: true });
 }
 
-// Brand Visual Design Tokens (GSFIN Official Red & Ink Palette)
-const RED = '#E4202A';
-const INK = '#1A1A1A';
-const MUTE = '#6B6B6B';
-const LINE = '#DCDCDC';
-const BLACK = '#000000';
+const MASTER_TEMPLATE_PATH = path.join(__dirname, '../../', CERTIFICATE_LAYOUT.masterTemplateRelativePath);
+
+function formatAwardDate(input) {
+  const d = input ? new Date(input) : new Date();
+  if (Number.isNaN(d.getTime())) return String(input || '');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${day}/${months[d.getMonth()]}/${d.getFullYear()}`;
+}
+
+function toSpacedUpper(text) {
+  return String(text || '')
+    .trim()
+    .toUpperCase()
+    .split(/\s+/)
+    .map((word) => word.split('').join(' '))
+    .join('   ');
+}
+
+function fitFontSize(font, text, maxWidth, startSize, minSize) {
+  let size = startSize;
+  while (size > minSize && font.widthOfTextAtSize(text, size) > maxWidth) {
+    size -= 0.5;
+  }
+  return Math.max(size, minSize);
+}
+
+function wrapLines(font, text, fontSize, maxWidth, maxLines = 2) {
+  const words = String(text || '').trim().split(/\s+/);
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = word;
+      if (lines.length === maxLines - 1) break;
+    }
+  }
+  if (current && lines.length < maxLines) {
+    // Append any remaining words onto last line if we broke early
+    const consumedWords = lines.join(' ').split(/\s+/).filter(Boolean).length;
+    const rest = words.slice(consumedWords).join(' ');
+    lines.push(rest || current);
+  }
+  return lines.length ? lines : [String(text || '')];
+}
+
+function splitQualificationTitle(rawTitle, explicitPrefix, explicitSubtitle) {
+  const titleStr = String(rawTitle || 'GSFIN Certification').trim();
+  let prefix = explicitPrefix || '';
+  let mainTitle = titleStr;
+  let subtitle = explicitSubtitle || '';
+
+  // Extract trailing "(...)" if subtitle wasn't explicitly passed
+  if (!subtitle) {
+    const parenMatch = mainTitle.match(/^(.*?)\s*(\([^)]+\))\s*$/);
+    if (parenMatch) {
+      mainTitle = parenMatch[1].trim();
+      subtitle = parenMatch[2].trim();
+    }
+  } else if (!subtitle.startsWith('(')) {
+    subtitle = `(${subtitle})`;
+  }
+
+  // Extract leading "GSFIN International Award in ..." if prefix wasn't explicitly passed
+  if (!prefix) {
+    const prefixMatch = mainTitle.match(/^(GSFIN\s+(?:International\s+)?(?:Award|Certificate|Diploma)\s+in)\s+(.+)$/i);
+    if (prefixMatch) {
+      prefix = prefixMatch[1].trim();
+      mainTitle = prefixMatch[2].trim();
+    } else {
+      prefix = 'GSFIN International Award in';
+    }
+  }
+
+  return { prefix, mainTitle, subtitle };
+}
 
 export class CertificateService {
   /**
-   * Helper to fetch full certificate config from system_config table
+   * Fetch certificate configuration from system_config table.
    */
   static async getCertificateConfig() {
     const config = {
@@ -33,451 +108,240 @@ export class CertificateService {
       sig1ImageAbsPath: null,
       sig1Name: '',
       sig1Title: '',
-      sig2ImageAbsPath: null,
-      sig2Name: '',
-      sig2Title: '',
+      defaultCenter: 'GSFIN',
+      validityYears: 3,
+      verifyBaseUrl: CERTIFICATE_LAYOUT.verifyBaseUrl,
     };
 
     try {
       const [rows] = await pool.query(
-        "SELECT `key`, `value` FROM system_config WHERE `key` LIKE 'certificate_%'"
+        "SELECT `key`, `value` FROM system_config WHERE `key` IN ('certificate_logo', 'certificate_seal', 'certificate_sig1_image', 'certificate_sig1_name', 'certificate_sig1_title', 'certificate_default_center', 'certificate_validity_years', 'certificate_verify_base_url')"
       );
-      const map = {};
       for (const row of rows) {
-        map[row.key] = row.value;
+        if (!row.value) continue;
+        if (row.key === 'certificate_logo') {
+          const abs = path.join(process.cwd(), row.value.startsWith('/') ? row.value.slice(1) : row.value);
+          if (fsSync.existsSync(abs)) config.logoAbsPath = abs;
+        } else if (row.key === 'certificate_seal') {
+          const abs = path.join(process.cwd(), row.value.startsWith('/') ? row.value.slice(1) : row.value);
+          if (fsSync.existsSync(abs)) config.sealAbsPath = abs;
+        } else if (row.key === 'certificate_sig1_image') {
+          const abs = path.join(process.cwd(), row.value.startsWith('/') ? row.value.slice(1) : row.value);
+          if (fsSync.existsSync(abs)) config.sig1ImageAbsPath = abs;
+        } else if (row.key === 'certificate_sig1_name') config.sig1Name = row.value;
+        else if (row.key === 'certificate_sig1_title') config.sig1Title = row.value;
+        else if (row.key === 'certificate_default_center') config.defaultCenter = row.value;
+        else if (row.key === 'certificate_validity_years') config.validityYears = parseInt(row.value, 10) || 3;
+        else if (row.key === 'certificate_verify_base_url') config.verifyBaseUrl = row.value;
       }
-
-      const resolveAbsPath = (relPath) => {
-        if (!relPath) return null;
-        const normalized = relPath.startsWith('/') ? relPath : '/' + relPath;
-        const abs = path.join(__dirname, '../../', normalized);
-        return fsSync.existsSync(abs) ? abs : null;
-      };
-
-      if (map.certificate_logo) config.logoAbsPath = resolveAbsPath(map.certificate_logo);
-      if (map.certificate_seal) config.sealAbsPath = resolveAbsPath(map.certificate_seal);
-      if (map.certificate_sig1_image) config.sig1ImageAbsPath = resolveAbsPath(map.certificate_sig1_image);
-      if (map.certificate_sig1_name !== undefined) config.sig1Name = map.certificate_sig1_name;
-      if (map.certificate_sig1_title !== undefined) config.sig1Title = map.certificate_sig1_title;
-      if (map.certificate_sig2_image) config.sig2ImageAbsPath = resolveAbsPath(map.certificate_sig2_image);
-      if (map.certificate_sig2_name !== undefined) config.sig2Name = map.certificate_sig2_name;
-      if (map.certificate_sig2_title !== undefined) config.sig2Title = map.certificate_sig2_title;
-      if (map.certificate_default_center !== undefined && map.certificate_default_center !== '') config.defaultCenter = map.certificate_default_center;
-      if (map.certificate_validity_years !== undefined && map.certificate_validity_years !== '') config.validityYears = map.certificate_validity_years;
-      if (map.certificate_verify_base_url !== undefined && map.certificate_verify_base_url !== '') config.verifyBaseUrl = map.certificate_verify_base_url;
-    } catch (_) { /* ignore config fetch failure fallback to defaults */ }
-
-    // Fallback logo if not configured
-    if (!config.logoAbsPath) {
-      const defaultLogoPaths = [
-        path.join(__dirname, '../../uploads/branding/logo.png'),
-        path.join(__dirname, '../../../frontend/public/assets/images/logo.png'),
-        path.join(__dirname, '../../uploads/branding/logo.webp'),
-        path.join(__dirname, '../../../frontend/public/logo.webp')
-      ];
-      for (const p of defaultLogoPaths) {
-        if (fsSync.existsSync(p)) {
-          config.logoAbsPath = p;
-          break;
-        }
-      }
+    } catch (_) {
+      // Fallback to defaults
     }
-
     return config;
   }
 
   /**
-   * Generates a unique certificate number in GSFIN-YYMM-XXXXX format
+   * Generate an A4 Portrait GSFIN certificate PDF by stamping dynamic fields and QR code
+   * onto the clean master PDF template using pdf-lib.
+   * Used for BOTH browser preview and PDF download to guarantee 100% visual consistency.
    */
-  static async generateCertificateNumber() {
-    try {
-      const now = new Date();
-      const mm = String(now.getMonth() + 1).padStart(2, '0');
-      const yy = String(now.getFullYear()).slice(-2);
-      
-      const [[res]] = await pool.query('SELECT COUNT(*) as count FROM public_exam_issued_certificates');
-      const count = (res && res.count) ? res.count : 0;
-      const seq = String(count + 1).padStart(4, '0');
-      return `GSFIN-${yy}${mm}-${seq}`;
-    } catch (e) {
-      const now = new Date();
-      const mm = String(now.getMonth() + 1).padStart(2, '0');
-      const yy = String(now.getFullYear()).slice(-2);
-      const rand = String(Math.floor(1000 + Math.random() * 9000));
-      return `GSFIN-${yy}${mm}-${rand}`;
-    }
-  }
-
-  /**
-   * Generates a GSFIN-styled verified certificate as a PDF & standalone HTML
-   * @param {string} candidateName 
-   * @param {string} examName 
-   * @param {Date|string} date 
-   * @param {Object|string|null} customOptions Or logoAbsPath string for backwards compatibility
-   * @param {string|null} certificateNumber Custom certificate number or auto-generated if null
-   * @returns {Promise<{ buffer: Buffer, pdfUrl: string, certificateNumber: string }>}
-   */
-  static async generateParticipationCertificate(candidateName, examName, date, customOptions = null, certificateNumber = null) {
-    let opts = {};
-    if (typeof customOptions === 'string') {
-      opts = { logoAbsPath: customOptions };
-    } else if (customOptions && typeof customOptions === 'object') {
-      opts = customOptions;
-    }
-
-    const sysConfig = await CertificateService.getCertificateConfig();
-    const config = { ...sysConfig, ...opts };
-    const certNo = certificateNumber || await CertificateService.generateCertificateNumber();
-
-    const cName = candidateName || 'Candidate';
-    const eName = examName || 'Codex HACCP';
-    const issueDateObj = date ? new Date(date) : new Date();
-    const issueDateStr = !isNaN(issueDateObj.getTime())
-      ? issueDateObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-      : '24 October 2026';
-
-    const validityYears = Math.max(1, Number(config.validityYears) || 3);
-    const validThroughObj = new Date(issueDateObj);
-    validThroughObj.setFullYear(validThroughObj.getFullYear() + validityYears);
-    validThroughObj.setDate(validThroughObj.getDate() - 1);
-    const validThroughStr = !isNaN(validThroughObj.getTime())
-      ? validThroughObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-      : '23 October 2029';
-
-    const centerNameStr = opts.centerName || config.defaultCenter || 'London Academy of Food Safety';
-    const cleanCertSuffix = certNo.replace(/[^a-zA-Z0-9]/g, '').slice(-4) || '0842';
-    const verifyBase = (config.verifyBaseUrl || 'verify.gsfin.org/c/').replace(/^https?:\/\//, '');
-    const normalizedVerifyBase = verifyBase.endsWith('/') || verifyBase.endsWith('=') ? verifyBase : `${verifyBase}/`;
-    const verifyUrlStr = opts.verifyUrl || `${normalizedVerifyBase}${cleanCertSuffix}`;
-    const docRefStr = `GSFIN-CX-${cleanCertSuffix}-A`;
-    const secHashStr = 'e4a8…7c19';
-    const sigNameStr = config.sig1Name || 'A. Al-Mansoor';
-    const sigTitleStr = config.sig1Title || 'Director of Certification';
-
-    return new Promise((resolve, reject) => {
-      try {
-        // Portrait A4 (210mm x 297mm -> 595.28 pt x 841.89 pt)
-        const doc = new PDFDocument({
-          layout: 'portrait',
-          size: 'A4',
-          margin: 0,
-        });
-
-        const buffers = [];
-        doc.on('data', buffers.push.bind(buffers));
-        doc.on('end', async () => {
-          const pdfData = Buffer.concat(buffers);
-          const certUid = uuidv4();
-          const filename = `cert_${certUid}.pdf`;
-          const filepath = path.join(certsDir, filename);
-
-          try {
-            await fs.writeFile(filepath, pdfData);
-            const pdfUrl = `/uploads/certificates/${filename}`;
-
-            // Also write HTML version for seamless interactive rendering / web printing
-            try {
-              const htmlFilename = `cert_${certUid}.html`;
-              const htmlFilePath = path.join(certsDir, htmlFilename);
-              const htmlContent = CertificateService.buildCertificateHtml({
-                candidateName: cName,
-                examTitle: eName,
-                certificateNumber: certNo,
-                issueDate: issueDateStr,
-                validThrough: validThroughStr,
-                centerName: centerNameStr,
-                verifyUrl: verifyUrlStr,
-                docRef: docRefStr,
-                secHash: secHashStr,
-                sigName: sigNameStr,
-                sigTitle: sigTitleStr,
-                logoAbsPath: config.logoAbsPath
-              });
-              await fs.writeFile(htmlFilePath, htmlContent, 'utf8');
-            } catch (_) { /* ignore html write failure */ }
-
-            resolve({ buffer: pdfData, pdfUrl, certificateNumber: certNo });
-          } catch (writeErr) {
-            reject(writeErr);
-          }
-        });
-
-        const W = 595.28;
-        const H = 841.89;
-        const padX = 44;
-
-        // 1. White Page Background
-        doc.rect(0, 0, W, H).fill('#FFFFFF');
-
-        // 2. Top Red & Black Brand Header Band (84 pt tall)
-        const bandH = 84;
-        const blackW = 128;
-        const redW = W - blackW;
-
-        // 2a. Left Red Section with Exam Title
-        doc.rect(0, 0, redW, bandH).fill(RED);
-        const titleLen = eName.length;
-        const bandFontSize = titleLen > 28 ? 19 : (titleLen > 18 ? 22 : 25);
-        doc.fontSize(bandFontSize).fillColor('#FFFFFF').font('Times-Bold')
-           .text(eName, 28, (bandH - bandFontSize) / 2 - 2, {
-             width: redW - 44,
-             align: 'left'
-           });
-
-        // 2b. Right Black Section with GSFIN
-        doc.rect(redW, 0, blackW, bandH).fill(BLACK);
-        doc.fontSize(22).fillColor('#FFFFFF').font('Times-Bold')
-           .text('GSFIN', redW, (bandH - 22) / 2 - 2, {
-             width: blackW,
-             align: 'center',
-             characterSpacing: 1.5
-           });
-
-        // 3. Centered Logo & Certificate No
-        let curTopY = bandH + 38;
-        if (config.logoAbsPath && fsSync.existsSync(config.logoAbsPath)) {
-          try {
-            doc.image(config.logoAbsPath, (W - 150) / 2, curTopY, { fit: [150, 46], align: 'center' });
-          } catch (_) { /* fallback if logo format error */ }
-        }
-        curTopY += 58;
-
-        doc.fontSize(8.5).fillColor(MUTE).font('Helvetica')
-           .text('CERTIFICATE NO.', 0, curTopY, { width: W, align: 'center', characterSpacing: 0.8 });
-        doc.fontSize(11).fillColor(INK).font('Helvetica-Bold')
-           .text(certNo, 0, curTopY + 12, { width: W, align: 'center', characterSpacing: 0.5 });
-
-        // 4. Centered Body Content
-        doc.fontSize(18).fillColor(RED).font('Times-Italic')
-           .text('Certificate of Completion', 0, curTopY + 58, { width: W, align: 'center' });
-
-        doc.fontSize(9.5).fillColor(MUTE).font('Helvetica')
-           .text('THIS IS PROUDLY PRESENTED TO', 0, curTopY + 94, { width: W, align: 'center', characterSpacing: 1 });
-
-        const nameLen = cName.length;
-        const nameFontSize = nameLen > 24 ? 34 : (nameLen > 18 ? 40 : 44);
-        doc.fontSize(nameFontSize).fillColor(INK).font('Times-Roman')
-           .text(cName, padX, curTopY + 114, { width: W - padX * 2, align: 'center' });
-
-        const lineY = curTopY + 114 + nameFontSize + 20;
-        doc.rect((W - 72) / 2, lineY, 72, 2.5).fill(RED);
-
-        const descY = lineY + 20;
-        doc.fontSize(11).fillColor(MUTE).font('Helvetica')
-           .text(
-             'for successfully completing the prescribed examination and demonstrating professional competence in accordance with the Global Standards for Food Industries.',
-             (W - 390) / 2, descY, { width: 390, align: 'center', lineGap: 3.5 }
-           );
-
-        const stdY = descY + 62;
-        doc.fontSize(26).fillColor(INK).font('Times-Bold')
-           .text(eName, padX, stdY, { width: W - padX * 2, align: 'center' });
-
-        // 5. Footer Row (Signatory Left, Seal Center, Registry Right)
-        const footTopY = H - 158;
-
-        // Signatory (Left)
-        if (config.sig1ImageAbsPath && fsSync.existsSync(config.sig1ImageAbsPath)) {
-          try {
-            doc.image(config.sig1ImageAbsPath, padX, footTopY, { height: 30, fit: [135, 30] });
-          } catch (_) {}
-        } else {
-          doc.fontSize(16).fillColor(INK).font('Times-Italic')
-             .text(sigNameStr, padX, footTopY + 6, { width: 150 });
-        }
-        doc.moveTo(padX, footTopY + 32).lineTo(padX + 145, footTopY + 32).lineWidth(0.8).stroke(INK);
-        doc.fontSize(8).fillColor(MUTE).font('Helvetica')
-           .text(`${sigTitleStr}\nGSFIN Examination Board`, padX, footTopY + 38, { width: 155, lineGap: 2 });
-
-        // Official Security Seal (Center)
-        const cx = W / 2 - 20;
-        const cy = footTopY + 34;
-        if (config.sealAbsPath && fsSync.existsSync(config.sealAbsPath)) {
-          try {
-            doc.image(config.sealAbsPath, cx - 36, cy - 36, { width: 72, height: 72, fit: [72, 72] });
-          } catch (_) {}
-        } else {
-          doc.circle(cx, cy, 36).lineWidth(1).dash(2, { space: 2 }).stroke(RED);
-          doc.undash();
-          doc.circle(cx, cy, 33).lineWidth(0.8).stroke(INK);
-          doc.circle(cx, cy, 31).lineWidth(0.5).stroke(RED);
-          doc.circle(cx, cy, 22).fillAndStroke('#FFFFFF', RED);
-          doc.fontSize(8).fillColor(RED).font('Times-Bold')
-             .text('GSFIN', cx - 22, cy - 7, { width: 44, align: 'center' });
-          doc.fontSize(4.2).fillColor(MUTE).font('Helvetica-Bold')
-             .text('VERIFIED', cx - 22, cy + 2, { width: 44, align: 'center', characterSpacing: 1 });
-
-          const drawStar = (sx, sy, rOuter = 2.2, rInner = 0.9) => {
-            doc.save();
-            for (let p = 0; p < 10; p++) {
-              const r = p % 2 === 0 ? rOuter : rInner;
-              const angle = (Math.PI / 5) * p - Math.PI / 2;
-              const px = sx + r * Math.cos(angle);
-              const py = sy + r * Math.sin(angle);
-              if (p === 0) doc.moveTo(px, py);
-              else doc.lineTo(px, py);
-            }
-            doc.closePath().fill(RED);
-            doc.restore();
-          };
-          drawStar(cx - 8, cy + 11);
-          drawStar(cx, cy + 11);
-          drawStar(cx + 8, cy + 11);
-        }
-
-        // Registry Data (Right)
-        const rightEdge = W - padX;
-        let curY = footTopY + 4;
-        const regEntries = [
-          ['DATE OF ISSUANCE', issueDateStr],
-          ['VALID THROUGH', validThroughStr],
-          ['ACCREDITED CENTER', centerNameStr],
-          ['VERIFICATION', verifyUrlStr]
-        ];
-        for (const [k, v] of regEntries) {
-          const keyText = `${k}  `;
-          doc.fontSize(7.5).font('Helvetica-Bold');
-          const valW = doc.widthOfString(v);
-          doc.fontSize(7.5).font('Helvetica');
-          const keyW = doc.widthOfString(keyText);
-          doc.fillColor(MUTE).font('Helvetica').text(keyText, rightEdge - valW - keyW, curY, { lineBreak: false });
-          doc.fillColor(INK).font('Helvetica-Bold').text(v, rightEdge - valW, curY, { lineBreak: false });
-          curY += 14;
-        }
-
-        // 6. Bottom Security Tag Bar
-        const barY = H - 64;
-        doc.moveTo(padX, barY).lineTo(W - padX, barY).lineWidth(0.8).stroke(LINE);
-        doc.fontSize(7.2).fillColor(MUTE).font('Helvetica')
-           .text('GSFIN / GLOBAL STANDARDS FOR FOOD INDUSTRIES • CODEX ALIMENTARIUS COMPLIANT', padX, barY + 10, { width: 310 });
-        doc.fontSize(7.5).fillColor(INK).font('Times-Italic')
-           .text(`Doc. Ref. ${docRefStr} • Security Hash: ${secHashStr}`, W - padX - 200, barY + 10, { width: 200, align: 'right' });
-
-        doc.end();
-      } catch (error) {
-        reject(error);
-      }
-    });
-  }
-
-  /**
-   * Builds pixel-perfect HTML certificate matching the user's template
-   */
-  static buildCertificateHtml({
-    candidateName,
-    examTitle,
+  static async generateDynamicCertificatePdf({
+    studentName,
+    qualificationPrefix = '',
+    qualificationTitle,
+    qualificationSubtitle = '',
+    qualificationNumber = '',
+    awardDate = new Date(),
     certificateNumber,
-    issueDate,
-    validThrough,
-    centerName,
-    verifyUrl,
-    docRef,
-    secHash,
-    sigName,
-    sigTitle,
-    logoAbsPath
+    achievement = 'DISTINCTION',
+    cpdPoints = 18,
+    saveToDisk = false,
   }) {
-    let logoDataUrl = '';
-    if (logoAbsPath && fsSync.existsSync(logoAbsPath)) {
-      try {
-        const ext = path.extname(logoAbsPath).replace('.', '') || 'png';
-        const fileBuf = fsSync.readFileSync(logoAbsPath);
-        logoDataUrl = `data:image/${ext};base64,${fileBuf.toString('base64')}`;
-      } catch (_) {}
-    }
-    if (!logoDataUrl) {
-      logoDataUrl = '/assets/images/logo.png';
+    if (!fsSync.existsSync(MASTER_TEMPLATE_PATH)) {
+      throw new Error(`Certificate master template not found at ${MASTER_TEMPLATE_PATH}`);
     }
 
-    return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>GSFIN Certificate – ${examTitle}</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Hanken+Grotesk:wght@400;500;600&display=swap">
-<style>
-:root{--red:#E4202A;--ink:#1a1a1a;--mute:#6b6b6b;--line:#dcdcdc;--paper:#fff;--stage:#ececec;--serif:"Playfair Display",Georgia,serif;--sans:"Hanken Grotesk",system-ui,sans-serif}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--stage:#1c1c1c}}
-*{box-sizing:border-box;margin:0}
-html,body{height:100%}
-body{background:var(--stage);font-family:var(--sans);color:var(--ink);display:flex;align-items:center;justify-content:center;overflow:hidden;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
-#fit{width:794px;height:1123px;transform-origin:center}
-.page{position:relative;width:794px;height:1123px;background:var(--paper);display:grid;grid-template-rows:110px 1fr;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25)}
-.top-band{display:grid;grid-template-columns:1fr 170px;width:100%;height:110px}
-.top-band .r{background:var(--red);display:flex;align-items:center;padding:0 36px;overflow:hidden}
-.top-band .r span{font:700 32px/1.1 var(--serif);color:#fff;letter-spacing:.01em}
-.top-band .b{background:#000;display:grid;place-items:center;color:#fff;font:700 28px var(--serif);letter-spacing:.06em}
-.main{padding:44px 52px 34px;display:flex;flex-direction:column;justify-content:space-between;text-align:center}
-.top{display:flex;flex-direction:column;align-items:center;gap:14px}
-.top img{height:58px;display:block;object-fit:contain}
-.no{text-align:center;font-size:11px;color:var(--mute);line-height:1.45;letter-spacing:.08em}
-.no b{display:block;font:600 14px var(--sans);color:var(--ink);letter-spacing:.05em;margin-top:2px}
-.body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 0}
-.kind{font:500 italic 24px var(--serif);color:var(--red);margin-bottom:26px}
-.lead{font-size:13px;color:var(--mute);margin-bottom:10px;letter-spacing:.1em}
-.name{font:500 58px/1.08 var(--serif);letter-spacing:-.01em;max-width:660px}
-.rule{width:96px;height:3px;background:var(--red);margin:26px auto 24px}
-.txt{font-size:14.5px;line-height:1.65;color:var(--mute);max-width:520px;margin:0 auto}
-.std{font:700 34px/1.15 var(--serif);margin:18px 0 6px}
-.foot{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;text-align:left}
-.sig{width:200px;font-size:11.5px;color:var(--mute)}
-.sig i{display:block;font:italic 500 24px var(--serif);color:var(--ink);padding-bottom:4px;border-bottom:1px solid var(--ink);margin-bottom:6px}
-.seal{width:110px;height:110px}
-.reg{text-align:right;font-size:11.5px;color:var(--mute);line-height:1.6}
-.reg b{color:var(--ink);font-weight:600}
-.tag{margin-top:22px;padding-top:14px;border-top:1px solid var(--line);display:flex;justify-content:space-between;font-size:11px;color:var(--mute);text-align:left}
-.tag em{font:italic 500 12.5px var(--serif);color:var(--ink)}
-@media print{@page{size:210mm 297mm;margin:0}html,body{height:auto;background:#fff;overflow:visible;display:block;padding:0}#fit{transform:none!important;width:210mm;height:297mm}.page{width:210mm;height:297mm;box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
-</style></head><body>
-<div id="fit"><div class="page">
- <header class="top-band"><div class="r"><span>${examTitle}</span></div><div class="b">GSFIN</div></header>
- <main class="main">
-  <div class="top"><img alt="GSFIN – Global Standards for Food Industries" src="${logoDataUrl}">
-  <div class="no">CERTIFICATE NO.<b>${certificateNumber}</b></div></div>
-  <div class="body">
-   <div class="kind">Certificate of Completion</div>
-   <div class="lead">THIS IS PROUDLY PRESENTED TO</div>
-   <h1 class="name">${candidateName}</h1>
-   <div class="rule"></div>
-   <p class="txt">for successfully completing the prescribed examination and demonstrating professional competence in accordance with the Global Standards for Food Industries.</p>
-   <div class="std">${examTitle}</div>
-  </div>
-  <div class="foot">
-   <div class="sig"><i>${sigName}</i>${sigTitle}<br>GSFIN Examination Board</div>
-   <svg class="seal" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
-     <defs>
-       <path id="seal-text-path" d="M 60,60 m -44,0 a 44,44 0 1,1 88,0 a 44,44 0 1,1 -88,0" />
-     </defs>
-     <circle cx="60" cy="60" r="56" fill="none" stroke="#E4202A" stroke-width="1.5" stroke-dasharray="3 2" />
-     <circle cx="60" cy="60" r="52" fill="none" stroke="#1A1A1A" stroke-width="1.2" />
-     <circle cx="60" cy="60" r="49" fill="none" stroke="#E4202A" stroke-width="0.8" />
-     <text font-family="'Hanken Grotesk', sans-serif" font-size="7.2" font-weight="700" fill="#1A1A1A" letter-spacing="0.12em">
-       <textPath href="#seal-text-path" startOffset="50%" text-anchor="middle">
-         GLOBAL STANDARDS FOR FOOD INDUSTRIES • OFFICIAL SEAL •
-       </textPath>
-     </text>
-     <circle cx="60" cy="60" r="33" fill="#FFFFFF" stroke="#E4202A" stroke-width="1.2" />
-     <circle cx="60" cy="60" r="30" fill="none" stroke="#DCDCDC" stroke-width="0.8" />
-     <g transform="translate(60, 48)">
-       <path d="M-8,-2 L0,-9 L8,-2 L5,8 L-5,8 Z" fill="#E4202A" opacity="0.12" />
-       <path d="M-6,0 L0,-6 L6,0 L4,6 L-4,6 Z" fill="none" stroke="#E4202A" stroke-width="1.2" />
-     </g>
-     <text x="60" y="65" text-anchor="middle" font-family="'Playfair Display', Georgia, serif" font-size="13" font-weight="700" fill="#E4202A" letter-spacing="0.08em">GSFIN</text>
-     <text x="60" y="73" text-anchor="middle" font-family="'Hanken Grotesk', sans-serif" font-size="5.2" font-weight="600" fill="#6B6B6B" letter-spacing="0.15em">VERIFIED</text>
-     <text x="60" y="80" text-anchor="middle" font-size="6" fill="#E4202A">★ ★ ★</text>
-   </svg>
-   <div class="reg">
-    <div>DATE OF ISSUANCE &nbsp;<b>${issueDate}</b></div>
-    <div>VALID THROUGH &nbsp;<b>${validThrough}</b></div>
-    <div>ACCREDITED CENTER &nbsp;<b>${centerName}</b></div>
-    <div>VERIFICATION &nbsp;<b>${verifyUrl}</b></div>
-   </div>
-  </div>
-  <div class="tag">
-   <span>GSFIN / GLOBAL STANDARDS FOR FOOD INDUSTRIES &bull; CODEX ALIMENTARIUS COMPLIANT</span>
-   <em>Doc. Ref. ${docRef} &bull; Security Hash: ${secHash}</em>
-  </div>
- </main>
-</div></div>
-</body></html>`;
+    const masterBytes = await fs.readFile(MASTER_TEMPLATE_PATH);
+    const pdfDoc = await PDFDocument.load(masterBytes);
+    const page = pdfDoc.getPages()[0];
+
+    const fonts = {
+      serifBold: await pdfDoc.embedFont(StandardFonts.TimesRomanBold),
+      sansBold: await pdfDoc.embedFont(StandardFonts.HelveticaBold),
+      sansRegular: await pdfDoc.embedFont(StandardFonts.Helvetica),
+    };
+
+    const F = CERTIFICATE_LAYOUT.fields;
+    const certNo = String(certificateNumber || `GFQ${Math.floor(1000000 + Math.random() * 9000000)}`);
+
+    // 1. Student Name (spaced uppercase, auto-scaled; falls back to compact uppercase if very long)
+    const rawName = String(studentName || 'Candidate').trim();
+    const spacedName = toSpacedUpper(rawName);
+    const nameCfg = F.studentName;
+    const nameFont = fonts[nameCfg.font];
+    let nameText = spacedName;
+    let nameSize = fitFontSize(nameFont, nameText, nameCfg.maxWidth, nameCfg.fontSize, nameCfg.minFontSize);
+    if (nameFont.widthOfTextAtSize(nameText, nameSize) > nameCfg.maxWidth) {
+      nameText = rawName.toUpperCase();
+      nameSize = fitFontSize(nameFont, nameText, nameCfg.maxWidth, nameCfg.fontSize, nameCfg.minFontSize);
+    }
+    page.drawText(nameText, {
+      x: nameCfg.x,
+      y: nameCfg.y,
+      size: nameSize,
+      font: nameFont,
+      color: rgb(...nameCfg.color),
+    });
+
+    // 2. Qualification Prefix, Red Main Title, and Subtitle
+    const { prefix, mainTitle, subtitle } = splitQualificationTitle(
+      qualificationTitle,
+      qualificationPrefix,
+      qualificationSubtitle
+    );
+
+    const pCfg = F.qualificationPrefix;
+    const pFont = fonts[pCfg.font];
+    const pSize = fitFontSize(pFont, prefix, pCfg.maxWidth, pCfg.fontSize, pCfg.minFontSize);
+    page.drawText(prefix, {
+      x: pCfg.x,
+      y: pCfg.y,
+      size: pSize,
+      font: pFont,
+      color: rgb(...pCfg.color),
+    });
+
+    const tCfg = F.qualificationTitle;
+    const tFont = fonts[tCfg.font];
+    let tSize = fitFontSize(tFont, mainTitle, tCfg.maxWidth, tCfg.fontSize, tCfg.minFontSize);
+    let titleLines = [mainTitle];
+    let extraTitleOffset = 0;
+    if (tFont.widthOfTextAtSize(mainTitle, tSize) > tCfg.maxWidth) {
+      tSize = Math.max(tCfg.minFontSize, 15.5);
+      titleLines = wrapLines(tFont, mainTitle, tSize, tCfg.maxWidth, 2);
+      extraTitleOffset = (titleLines.length - 1) * (tSize + 4);
+    }
+    titleLines.forEach((line, idx) => {
+      page.drawText(line, {
+        x: tCfg.x,
+        y: tCfg.y - idx * (tSize + 4),
+        size: tSize,
+        font: tFont,
+        color: rgb(...tCfg.color),
+      });
+    });
+
+    if (subtitle) {
+      const sCfg = F.qualificationSubtitle;
+      const sFont = fonts[sCfg.font];
+      const sSize = fitFontSize(sFont, subtitle, sCfg.maxWidth, sCfg.fontSize, sCfg.minFontSize);
+      page.drawText(subtitle, {
+        x: sCfg.x,
+        y: sCfg.y - extraTitleOffset,
+        size: sSize,
+        font: sFont,
+        color: rgb(...sCfg.color),
+      });
+    }
+
+    // 3. Metadata Values (: Qualification number, : Date of award, : Certificate number)
+    const metaRows = [
+      { cfg: F.qualificationNumberValue, text: `:  ${qualificationNumber || 'GBIA7301/3'}` },
+      { cfg: F.awardDateValue, text: `:  ${formatAwardDate(awardDate)}` },
+      { cfg: F.certificateNumberValue, text: `:  ${certNo}` },
+    ];
+    for (const row of metaRows) {
+      const mFont = fonts[row.cfg.font];
+      const mSize = fitFontSize(mFont, row.text, row.cfg.maxWidth, row.cfg.fontSize, row.cfg.minFontSize);
+      page.drawText(row.text, {
+        x: row.cfg.x,
+        y: row.cfg.y,
+        size: mSize,
+        font: mFont,
+        color: rgb(...row.cfg.color),
+      });
+    }
+
+    // 4. Achievement / Distinction
+    if (achievement) {
+      const aCfg = F.achievement;
+      const aFont = fonts[aCfg.font];
+      const aText = String(achievement).trim().toUpperCase();
+      const aSize = fitFontSize(aFont, aText, aCfg.maxWidth, aCfg.fontSize, aCfg.minFontSize);
+      page.drawText(aText, {
+        x: aCfg.x,
+        y: aCfg.y,
+        size: aSize,
+        font: aFont,
+        color: rgb(...aCfg.color),
+      });
+    }
+
+    // 5. CPD Points inside the bottom-right medal (centered)
+    const cpdVal = String(cpdPoints ?? 18);
+    const cCfg = F.cpdPoints;
+    const cFont = fonts[cCfg.font];
+    const cSize = fitFontSize(cFont, cpdVal, cCfg.maxWidth, cCfg.fontSize, cCfg.minFontSize);
+    const cWidth = cFont.widthOfTextAtSize(cpdVal, cSize);
+    page.drawText(cpdVal, {
+      x: cCfg.centerX - cWidth / 2,
+      y: cCfg.y,
+      size: cSize,
+      font: cFont,
+      color: rgb(...cCfg.color),
+    });
+
+    // 6. Dynamic QR Code
+    const verifyUrl = QrService.getVerificationUrl(certNo);
+    const qrPngBuffer = await QrService.generateQrPngBuffer(verifyUrl);
+    const qrImage = await pdfDoc.embedPng(qrPngBuffer);
+    const qrCfg = CERTIFICATE_LAYOUT.qrCode;
+    page.drawImage(qrImage, {
+      x: qrCfg.x,
+      y: qrCfg.y,
+      width: qrCfg.width,
+      height: qrCfg.height,
+    });
+
+    const pdfBytes = await pdfDoc.save();
+    const buffer = Buffer.from(pdfBytes);
+
+    let pdfUrl = null;
+    if (saveToDisk) {
+      const filename = `cert_${uuidv4()}.pdf`;
+      const filepath = path.join(certsDir, filename);
+      await fs.writeFile(filepath, buffer);
+      pdfUrl = `/uploads/certificates/${filename}`;
+    }
+
+    return { buffer, pdfUrl, certificateNumber: certNo, verifyUrl };
+  }
+
+  /**
+   * Backward-compatible wrapper used by existing public-exam & admin certificate issuance routes.
+   */
+  static async generateParticipationCertificate(
+    candidateName,
+    examName,
+    issuedDate = new Date(),
+    _logoAbsPath = null,
+    existingCertNumber = null,
+    extra = {}
+  ) {
+    const certificateNumber =
+      existingCertNumber || `GFQ${Math.floor(1000000 + Math.random() * 9000000)}`;
+
+    return CertificateService.generateDynamicCertificatePdf({
+      studentName: candidateName,
+      qualificationPrefix: extra.qualificationPrefix || '',
+      qualificationTitle: examName,
+      qualificationSubtitle: extra.qualificationSubtitle || '',
+      qualificationNumber: extra.qualificationNumber || '',
+      awardDate: issuedDate,
+      certificateNumber,
+      achievement: extra.achievement || 'PASS',
+      cpdPoints: extra.cpdPoints ?? 18,
+      saveToDisk: true,
+    });
   }
 }

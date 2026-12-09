@@ -29,6 +29,8 @@ import publicChatRoutes from './routes/public-chat.routes.js';
 import adminChatRoutes from './routes/admin.chat.routes.js';
 import { ensureChatTables } from './services/chat.service.js';
 import notificationRoutes from './routes/notifications.routes.js';
+import studentRoutes from './routes/student.routes.js';
+import verifyRoutes from './routes/verify.routes.js';
 import { initExamRemindersJob } from './jobs/exam-reminders.job.js';
 import { initExamAutocompleteJob } from './jobs/exam-autocomplete.job.js';
 
@@ -115,6 +117,8 @@ app.use('/api/admin/chat', adminChatRoutes);
 app.use('/api/main-admin', mainAdminRoutes);
 app.use('/api/sub-center', subCenterRoutes);
 app.use('/api/assignment-session', assignmentSessionRoutes);
+app.use('/api/student', studentRoutes);
+app.use('/api/verify', verifyRoutes);
 
 app.get('/health', (req, res) => {
   res.status(200).json({ status: 'OK', timestamp: new Date().toISOString() });
