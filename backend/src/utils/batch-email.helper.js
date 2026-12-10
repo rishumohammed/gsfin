@@ -19,9 +19,27 @@ export async function dispatchBatchEnrollmentEmails({ req, orgId, examId, assign
     );
     if (!students || students.length === 0) return;
 
-    // 2. Fetch Exam Details
+    // 2. Fetch Exam Details (prefer active/published public_exams display title)
     const [exams] = await pool.query(
-      `SELECT id, name, duration_minutes FROM exams WHERE id = ?`,
+      `SELECT e.id,
+              COALESCE(
+                (SELECT pe.name
+                 FROM public_exams pe
+                 WHERE (
+                   pe.id = e.id
+                   OR LOWER(TRIM(pe.name)) = LOWER(TRIM(e.name))
+                   OR LOWER(pe.name) LIKE CONCAT('%', LOWER(TRIM(e.name)), '%')
+                   OR LOWER(e.name) LIKE CONCAT('%', LOWER(TRIM(pe.name)), '%')
+                 )
+                   AND COALESCE(pe.total_questions, 0) > 0
+                   AND COALESCE(pe.status, 'active') IN ('active', 'published')
+                 ORDER BY (pe.id = e.id) DESC, pe.updated_at DESC
+                 LIMIT 1),
+                e.name
+              ) AS name,
+              e.duration_minutes
+       FROM exams e
+       WHERE e.id = ?`,
       [examId]
     );
     const exam = exams[0] || { name: 'Certification Examination', duration_minutes: 60 };
@@ -83,7 +101,7 @@ export async function dispatchBatchEnrollmentEmails({ req, orgId, examId, assign
   </div>
   <p style="font-size: 15px; line-height: 1.6; margin-top: 0;">Dear <strong>{{name}}</strong>,</p>
   <p style="font-size: 14px; line-height: 1.6; color: #475569;">
-    You have been enrolled in the official certification examination for <strong>{{exam_name}}</strong> by <strong>{{center_name}}</strong>.
+    You have been enrolled in the official certification examination for <strong>{{exam_name}}</strong>.
   </p>
   <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 20px; margin: 20px 0;">
     <h3 style="margin-top: 0; color: #0f172a; font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Examination Schedule &amp; Access Details</h3>

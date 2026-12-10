@@ -32,7 +32,7 @@ export const DEFAULT_EMAIL_TEMPLATES = [
   </div>
   <p style="font-size: 15px; line-height: 1.6; margin-top: 0;">Dear <strong>{{name}}</strong>,</p>
   <p style="font-size: 14px; line-height: 1.6; color: #475569;">
-    You have been enrolled in the official certification examination for <strong>{{exam_name}}</strong> by <strong>{{center_name}}</strong>.
+    You have been enrolled in the official certification examination for <strong>{{exam_name}}</strong>.
   </p>
   <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 20px; margin: 20px 0;">
     <h3 style="margin-top: 0; color: #0f172a; font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Examination Schedule &amp; Access Details</h3>
@@ -98,7 +98,7 @@ export const DEFAULT_EMAIL_TEMPLATES = [
   <div style="padding: 32px;">
     <p style="color: #334155; font-size: 15px; margin: 0 0 16px 0;">Hello <strong>{{name}}</strong>,</p>
     <p style="color: #64748b; font-size: 14px; line-height: 1.6; margin: 0 0 24px 0;">
-      A student registration request was initiated for your profile through <strong>{{center_name}}</strong>. Please use the verification code below to confirm your email:
+      A student registration request was initiated for your GSFIN profile. Please use the verification code below to confirm your email:
     </p>
     <div style="background: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 12px; padding: 24px; text-align: center; margin-bottom: 24px;">
       <div style="font-family: monospace; font-size: 36px; font-weight: 700; color: #e31b23; letter-spacing: 8px;">{{otp}}</div>
@@ -120,7 +120,7 @@ export const DEFAULT_EMAIL_TEMPLATES = [
   <div style="padding: 32px;">
     <p style="color: #334155; font-size: 15px; margin: 0 0 16px 0;">Hello <strong>{{name}}</strong>,</p>
     <p style="color: #64748b; font-size: 14px; line-height: 1.6; margin: 0 0 24px 0;">
-      Your student account has been enrolled by <strong>{{center_name}}</strong>. Below are your official examination portal access credentials:
+      Your GSFIN student account has been enrolled. Below are your official examination portal access credentials:
     </p>
     <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px 24px; margin-bottom: 24px;">
       <div style="margin-bottom: 12px;"><span style="color: #64748b; font-size: 12px; text-transform: uppercase;">Username (Email):</span> <div style="color: #0f172a; font-weight: 600; font-family: monospace;">{{email}}</div></div>
@@ -188,16 +188,24 @@ export const ensureEmailTemplates = async () => {
       );
     }
 
-    // Update exam_registration_success if it contains old styling or Date & Time instead of Exam Window
-    const [regTpl] = await pool.query("SELECT body FROM email_templates WHERE id = 'exam_registration_success'");
-    if (regTpl.length > 0 && (!regTpl[0].body || regTpl[0].body.includes('Date & Time') || regTpl[0].body.includes('#4CAF50'))) {
-      const defaultReg = DEFAULT_EMAIL_TEMPLATES.find(t => t.id === 'exam_registration_success');
-      if (defaultReg) {
-        await pool.query(
-          "UPDATE email_templates SET subject = ?, body = ? WHERE id = 'exam_registration_success'",
-          [defaultReg.subject, defaultReg.body]
-        );
-        console.log('[EmailTemplates] Successfully updated exam_registration_success to Exam Window executive template.');
+    // Update templates if they still contain old styling, Date & Time, or partner {{center_name}}
+    for (const tplId of ['exam_registration_success', 'student_registration_otp', 'student_credentials']) {
+      const [regTpl] = await pool.query("SELECT body FROM email_templates WHERE id = ?", [tplId]);
+      if (
+        regTpl.length > 0 &&
+        (!regTpl[0].body ||
+          regTpl[0].body.includes('Date & Time') ||
+          regTpl[0].body.includes('#4CAF50') ||
+          regTpl[0].body.includes('{{center_name}}'))
+      ) {
+        const defaultTpl = DEFAULT_EMAIL_TEMPLATES.find(t => t.id === tplId);
+        if (defaultTpl) {
+          await pool.query(
+            "UPDATE email_templates SET subject = ?, body = ? WHERE id = ?",
+            [defaultTpl.subject, defaultTpl.body, tplId]
+          );
+          console.log(`[EmailTemplates] Updated ${tplId} to latest GSFIN template.`);
+        }
       }
     }
   } catch (err) {
