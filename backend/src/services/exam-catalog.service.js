@@ -195,9 +195,27 @@ export class ExamCatalogService {
   static async getAuthorizedExamsForOrg(orgId) {
     await ExamCatalogService.ensureExamsCatalog();
 
-    // Fetch active exams that have a configured exam in public_exams with at least 1 question
+    // Fetch active exams that have a configured active/published exam in public_exams with at least 1 question
     const [rawExams] = await pool.query(`
-      SELECT e.id, e.name, e.description, e.duration_minutes, e.max_attempts, e.status,
+      SELECT e.id,
+             COALESCE(
+               (SELECT pe.name
+                FROM public_exams pe
+                WHERE (
+                  pe.id = e.id
+                  OR LOWER(TRIM(pe.name)) = LOWER(TRIM(e.name))
+                  OR LOWER(pe.name) LIKE CONCAT('%', LOWER(TRIM(e.name)), '%')
+                  OR LOWER(e.name) LIKE CONCAT('%', LOWER(TRIM(pe.name)), '%')
+                )
+                  AND COALESCE(pe.total_questions, 0) > 0
+                  AND COALESCE(pe.status, 'active') IN ('active', 'published')
+                  AND EXISTS (SELECT 1 FROM public_exam_questions q WHERE q.exam_id = pe.id)
+                ORDER BY (pe.id = e.id) DESC, pe.updated_at DESC
+                LIMIT 1),
+               e.name
+             ) AS name,
+             e.name AS catalog_name,
+             e.description, e.duration_minutes, e.max_attempts, e.status,
              COALESCE(e.enable_certificate, 1) as enable_certificate
       FROM exams e
       WHERE e.status = 'active'
@@ -214,7 +232,7 @@ export class ExamCatalogService {
             AND COALESCE(pe.total_questions, 0) > 0
             AND COALESCE(pe.status, 'active') IN ('active', 'published')
         )
-      ORDER BY e.name ASC
+      ORDER BY name ASC
     `);
 
     // Deduplicate by normalized exam name in case legacy + seeded rows share a title
@@ -258,7 +276,7 @@ export class ExamCatalogService {
 
     // Filter to only approved programs for this partner branch
     return allExams.filter(exam => {
-      return orgPrograms.some(prog => matchProgramWithExam(prog, exam.name));
+      return orgPrograms.some(prog => matchProgramWithExam(prog, exam.name) || matchProgramWithExam(prog, exam.catalog_name));
     });
   }
 
