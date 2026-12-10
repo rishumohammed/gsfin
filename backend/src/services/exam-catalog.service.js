@@ -205,9 +205,14 @@ export class ExamCatalogService {
           SELECT 1
           FROM public_exams pe
           JOIN public_exam_questions q ON q.exam_id = pe.id
-          WHERE (pe.id = e.id OR LOWER(TRIM(pe.name)) = LOWER(TRIM(e.name)))
+          WHERE (
+            pe.id = e.id
+            OR LOWER(TRIM(pe.name)) = LOWER(TRIM(e.name))
+            OR LOWER(pe.name) LIKE CONCAT('%', LOWER(TRIM(e.name)), '%')
+            OR LOWER(e.name) LIKE CONCAT('%', LOWER(TRIM(pe.name)), '%')
+          )
             AND COALESCE(pe.total_questions, 0) > 0
-            AND COALESCE(pe.status, 'active') <> 'archived'
+            AND COALESCE(pe.status, 'active') IN ('active', 'published')
         )
       ORDER BY e.name ASC
     `);
