@@ -195,14 +195,31 @@ export class ExamCatalogService {
   static async getAuthorizedExamsForOrg(orgId) {
     await ExamCatalogService.ensureExamsCatalog();
 
-    // Fetch active exams excluding retired
-    const [allExams] = await pool.query(`
-      SELECT id, name, description, duration_minutes, max_attempts, status,
-             COALESCE(enable_certificate, 1) as enable_certificate 
-      FROM exams 
-      WHERE status = 'active' 
-      ORDER BY name ASC
+    // Fetch active exams that have a configured exam in public_exams with at least 1 question
+    const [rawExams] = await pool.query(`
+      SELECT e.id, e.name, e.description, e.duration_minutes, e.max_attempts, e.status,
+             COALESCE(e.enable_certificate, 1) as enable_certificate
+      FROM exams e
+      WHERE e.status = 'active'
+        AND EXISTS (
+          SELECT 1
+          FROM public_exams pe
+          JOIN public_exam_questions q ON q.exam_id = pe.id
+          WHERE (pe.id = e.id OR LOWER(TRIM(pe.name)) = LOWER(TRIM(e.name)))
+            AND COALESCE(pe.total_questions, 0) > 0
+            AND COALESCE(pe.status, 'active') <> 'archived'
+        )
+      ORDER BY e.name ASC
     `);
+
+    // Deduplicate by normalized exam name in case legacy + seeded rows share a title
+    const seenNames = new Set();
+    const allExams = rawExams.filter((exam) => {
+      const key = String(exam.name || '').trim().toLowerCase();
+      if (!key || seenNames.has(key)) return false;
+      seenNames.add(key);
+      return true;
+    });
 
     if (!orgId) {
       return allExams;
