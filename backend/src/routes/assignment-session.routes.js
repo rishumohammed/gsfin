@@ -523,6 +523,10 @@ router.post('/:assignmentId/submit', async (req, res) => {
     let totalQuestionsCount = 0;
     let answeredQuestionsCount = 0;
     let correctCount = 0;
+    let totalMarks = 0;
+    let passPercentage = 0;
+    let passingMarks = 0;
+    let negativeMarking = 0;
 
     // Evaluate answers against question bank
     const answerMap = (answers && typeof answers === 'object') ? answers : {};
@@ -552,9 +556,6 @@ router.post('/:assignmentId/submit', async (req, res) => {
       totalQuestionsCount = evalQuestionIds.length;
 
       // Resolve exam passing & negative-marking rules from public_exams
-      let passPercentage = 0;
-      let passingMarks = 0;
-      let negativeMarking = 0;
       try {
         const [assignRows] = await pool.query(
           `SELECT ea.exam_id, COALESCE(e.name, pe.name) as exam_name
@@ -590,7 +591,7 @@ router.post('/:assignmentId/submit', async (req, res) => {
       );
 
       let earnedMarks = 0;
-      let totalMarks = 0;
+      totalMarks = 0;
       const letterMap = { A: 0, B: 1, C: 2, D: 3, E: 4 };
       const norm = (s) => String(s || '').trim().toLowerCase();
       const getOptText = (optVal) => (
@@ -665,11 +666,14 @@ router.post('/:assignmentId/submit', async (req, res) => {
     res.json({
       message: isPassed ? (result.certificate_url ? 'Exam passed! Certificate issued and sent to your email.' : 'Exam passed!') : 'Exam completed.',
       score: finalScore,
+      totalMarks,
       percentage: finalPercentage,
       passed: isPassed,
       totalQuestions: totalQuestionsCount,
       answeredCount: answeredQuestionsCount,
       correctCount,
+      passPercentage,
+      passingMarks,
       enableCertificate: result.enable_certificate,
       ...result
     });

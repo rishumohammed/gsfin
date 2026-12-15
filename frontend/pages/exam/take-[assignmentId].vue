@@ -602,14 +602,18 @@
           <span class="result-badge-passed mb-2">OFFICIAL CREDENTIAL AWARDED</span>
           <h2 class="text-2xl sm:text-3xl font-semibold text-slate-900 mb-2">Certification Examination Passed!</h2>
           <p class="text-sm text-slate-600 max-w-lg mx-auto mb-8 leading-relaxed">
-            Congratulations, <strong>{{ details.studentName }}</strong>! You have successfully fulfilled all standard competency criteria for <strong>{{ details.examName }}</strong> under GSFIN authority.
+            Congratulations! You have successfully fulfilled the personnel competence criteria for <strong>{{ details.examName }}</strong> under GSFIN.
           </p>
 
           <!-- Score Card Ribbon -->
           <div class="result-kpi-ribbon mb-8">
             <div class="result-kpi-tile">
+              <span class="result-kpi-label">Marks</span>
+              <div class="result-kpi-value text-slate-900">{{ formatMark(result.score) }} / {{ formatMark(result.totalMarks) }}</div>
+            </div>
+            <div class="result-kpi-tile">
               <span class="result-kpi-label">Final Score</span>
-              <div class="result-kpi-value text-emerald-600">{{ result.percentage || 95 }}%</div>
+              <div class="result-kpi-value text-emerald-600">{{ result.percentage ?? 0 }}%</div>
             </div>
             <div class="result-kpi-tile">
               <span class="result-kpi-label">Status</span>
@@ -617,7 +621,7 @@
             </div>
             <div class="result-kpi-tile">
               <span class="result-kpi-label">Passing Standard</span>
-              <div class="result-kpi-value text-slate-600">50% Minimum</div>
+              <div class="result-kpi-value text-slate-600">{{ passingStandardText }}</div>
             </div>
           </div>
 
@@ -659,13 +663,17 @@
           <span class="result-badge-failed mb-2">CRITERIA NOT MET</span>
           <h2 class="text-2xl font-semibold text-slate-900 mb-2">Examination Not Passed</h2>
           <p class="text-sm text-slate-600 max-w-lg mx-auto mb-6 leading-relaxed">
-            Your score did not meet the required 50% passing benchmark for this sitting.
+            Your score did not meet the required {{ failedBenchmarkText }} passing benchmark for this sitting.
           </p>
 
-          <div class="result-kpi-ribbon mb-8">
+          <div class="result-kpi-ribbon result-kpi-ribbon-3 mb-8">
+            <div class="result-kpi-tile">
+              <span class="result-kpi-label">Marks</span>
+              <div class="result-kpi-value text-slate-900">{{ formatMark(result.score) }} / {{ formatMark(result.totalMarks) }}</div>
+            </div>
             <div class="result-kpi-tile">
               <span class="result-kpi-label">Recorded Score</span>
-              <div class="result-kpi-value text-red-600">{{ result.percentage || 30 }}%</div>
+              <div class="result-kpi-value text-red-600">{{ result.percentage ?? 0 }}%</div>
             </div>
             <div class="result-kpi-tile">
               <span class="result-kpi-label">Attempt Used</span>
@@ -834,6 +842,23 @@ const formattedTimeLeft = computed(() => {
   const s = secondsRemaining.value % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 });
+
+const passingStandardText = computed(() => {
+  if (result.value?.passPercentage > 0) return `${result.value.passPercentage}% Minimum`;
+  if (result.value?.passingMarks > 0) return `${formatMark(result.value.passingMarks)} Marks`;
+  return '50% Minimum';
+});
+
+const failedBenchmarkText = computed(() => {
+  if (result.value?.passPercentage > 0) return `${result.value.passPercentage}%`;
+  if (result.value?.passingMarks > 0) return `${formatMark(result.value.passingMarks)} marks`;
+  return '50%';
+});
+
+function formatMark(value: any): string {
+  const num = Number(value) || 0;
+  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+}
 
 function getOptionValue(opt: any, index: any) {
   if (typeof opt === 'object' && opt !== null) {
@@ -1398,13 +1423,21 @@ async function submitExam() {
       answers: candidateAnswers.value
     });
 
+    const computedTotalMarks = activeQuestions.value.reduce(
+      (sum, q) => sum + (Number(q.marks) || 1),
+      0
+    );
+
     result.value = {
       passed: Boolean(res.passed),
       percentage: Number(res.percentage) || 0,
       score: Number(res.score) || 0,
+      totalMarks: Number(res.totalMarks) > 0 ? Number(res.totalMarks) : computedTotalMarks,
       totalQuestions: res.totalQuestions || activeQuestions.value.length,
       answeredCount: res.answeredCount || answeredCount.value,
       correctCount: res.correctCount || 0,
+      passPercentage: Number(res.passPercentage) || 0,
+      passingMarks: Number(res.passingMarks) || 0,
       enableCertificate: res.enableCertificate !== false && res.enable_certificate !== false,
       certificateUrl: res.certificate_url || res.pdf_url || null,
       message: res.message
@@ -1451,8 +1484,12 @@ async function simulateCutoffEnd() {
       percentage: 0,
       passed: false
     });
+    const computedTotalMarks = activeQuestions.value.reduce(
+      (sum, q) => sum + (Number(q.marks) || 1),
+      0
+    );
     alert('Session cutoff window elapsed! Exam submitted automatically.');
-    result.value = { passed: false, percentage: 0, score: 0, message: 'Finalized due to session cutoff.' };
+    result.value = { passed: false, percentage: 0, score: 0, totalMarks: computedTotalMarks, message: 'Finalized due to session cutoff.' };
   } catch (err) {
     console.error(err);
   }
@@ -2713,7 +2750,7 @@ function handleWindowUnload(e: BeforeUnloadEvent) {
 
 .result-kpi-ribbon {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 16px;
   padding: 16px;
   background: #F8FAFC;
@@ -2721,7 +2758,20 @@ function handleWindowUnload(e: BeforeUnloadEvent) {
   border-radius: 14px;
 }
 
-@media (max-width: 600px) {
+.result-kpi-ribbon-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+@media (max-width: 640px) {
+  .result-kpi-ribbon {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .result-kpi-ribbon-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 400px) {
   .result-kpi-ribbon {
     grid-template-columns: 1fr;
   }
@@ -2742,7 +2792,7 @@ function handleWindowUnload(e: BeforeUnloadEvent) {
 }
 
 .result-kpi-value {
-  font-size: 1.3rem;
+  font-size: 1.15rem;
   font-weight: 600;
 }
 
