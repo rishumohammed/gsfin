@@ -258,7 +258,7 @@ export const useFaceDetection = () => {
   let lastFrameTimeMs = 0;
 
   const loadModel = async () => {
-    if (typeof window === 'undefined' || !process.client) return;
+    if (typeof window === 'undefined' || !process.client || model.value) return;
     try {
       isModelLoading.value = true;
       faceDetectionError.value = '';
@@ -755,6 +755,7 @@ export const useFaceDetection = () => {
   };
 
   return {
+    model,
     loadModel,
     estimateFaces,
     captureReferenceDescriptor,
