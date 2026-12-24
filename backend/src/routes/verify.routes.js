@@ -29,6 +29,7 @@ function formatPublicVerification(row) {
     awardDate: row.award_date,
     achievement: row.achievement || 'PASS',
     cpdPoints: Number(row.cpd_points ?? 18),
+    accentColor: row.accent_color || null,
   };
 }
 
@@ -40,16 +41,19 @@ async function lookupCertificateByNumber(code) {
         c.cert_number AS certificate_number,
         COALESCE(c.status, 'active') AS status,
         c.issued_at AS award_date,
-        COALESCE(c.qualification_number, e.qualification_number, 'GBIA7301/3') AS qualification_number,
-        COALESCE(c.qualification_subtitle, e.qualification_subtitle, '') AS qualification_subtitle,
-        COALESCE(c.cpd_points, e.cpd_points, 18) AS cpd_points,
+        COALESCE(pe.qualification_number, e.qualification_number, q.qualification_number, c.qualification_number, 'GBIA7301/3') AS qualification_number,
+        COALESCE(pe.qualification_subtitle, e.qualification_subtitle, q.subtitle, c.qualification_subtitle, '') AS qualification_subtitle,
+        COALESCE(pe.cpd_points, e.cpd_points, q.cpd_points, c.cpd_points, 18) AS cpd_points,
+        COALESCE(pe.certificate_accent_color, e.certificate_accent_color, q.certificate_accent_color, c.certificate_accent_color) AS accent_color,
         COALESCE(c.achievement, 'DISTINCTION') AS achievement,
         s.name AS student_name,
-        e.name AS qualification_title
+        COALESCE(e.name, pe.name) AS qualification_title
       FROM certificates c
       JOIN exam_assignments ea ON c.assignment_id = ea.id
       JOIN students s ON ea.student_id = s.id
-      JOIN exams e ON ea.exam_id = e.id
+      LEFT JOIN exams e ON ea.exam_id = e.id
+      LEFT JOIN public_exams pe ON (ea.exam_id = pe.id OR LOWER(TRIM(pe.name)) = LOWER(TRIM(e.name)))
+      LEFT JOIN qualifications q ON (pe.qualification_id = q.id OR LOWER(TRIM(q.name)) = LOWER(TRIM(COALESCE(e.name, pe.name))))
       WHERE c.cert_number = ?
       LIMIT 1`,
       [code]
@@ -66,14 +70,16 @@ async function lookupCertificateByNumber(code) {
         c.certificate_number,
         COALESCE(c.status, 'active') AS status,
         c.created_at AS award_date,
-        COALESCE(c.qualification_number, pe.qualification_number, 'GBIA7301/3') AS qualification_number,
-        COALESCE(c.qualification_subtitle, pe.qualification_subtitle, '') AS qualification_subtitle,
-        COALESCE(c.cpd_points, pe.cpd_points, 18) AS cpd_points,
+        COALESCE(pe.qualification_number, q.qualification_number, c.qualification_number, 'GBIA7301/3') AS qualification_number,
+        COALESCE(pe.qualification_subtitle, q.subtitle, c.qualification_subtitle, '') AS qualification_subtitle,
+        COALESCE(pe.cpd_points, q.cpd_points, c.cpd_points, 18) AS cpd_points,
+        COALESCE(pe.certificate_accent_color, q.certificate_accent_color, c.certificate_accent_color) AS accent_color,
         COALESCE(c.achievement, 'PASS') AS achievement,
         c.candidate_name AS student_name,
         pe.name AS qualification_title
       FROM public_exam_issued_certificates c
       JOIN public_exams pe ON c.exam_id = pe.id
+      LEFT JOIN qualifications q ON pe.qualification_id = q.id
       WHERE c.certificate_number = ?
       LIMIT 1`,
       [code]
@@ -93,6 +99,7 @@ async function lookupCertificateByNumber(code) {
         'GBIA7301/3' AS qualification_number,
         '' AS qualification_subtitle,
         18 AS cpd_points,
+        NULL AS accent_color,
         CASE WHEN score IS NOT NULL AND score <> '' THEN score ELSE 'PASS' END AS achievement,
         student_name,
         qualification AS qualification_title
@@ -137,6 +144,7 @@ router.get('/:certificateNumber/pdf', verifyLimiter, async (req, res) => {
       certificateNumber: row.certificate_number,
       achievement: row.achievement || 'PASS',
       cpdPoints: Number(row.cpd_points ?? 18),
+      accentColor: row.accent_color || null,
       saveToDisk: false,
     });
 

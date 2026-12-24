@@ -341,17 +341,28 @@ export async function ensureQualificationsTable() {
           icon_name VARCHAR(100) DEFAULT 'mdi-shield-check-outline',
           order_index INT DEFAULT 0,
           is_active BOOLEAN DEFAULT TRUE,
+          qualification_number VARCHAR(100) NULL,
+          cpd_points INT DEFAULT 18,
+          certificate_accent_color VARCHAR(20) NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
           deleted_at DATETIME NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
 
-      // 2. Ensure deleted_at column exists in case created from an older migration
-      try {
-        await pool.query('ALTER TABLE qualifications ADD COLUMN deleted_at DATETIME NULL');
-      } catch (_) {
-        // Ignored if column already exists
+      // 2. Ensure columns added in later migrations exist
+      const extraQualCols = [
+        'ALTER TABLE qualifications ADD COLUMN deleted_at DATETIME NULL',
+        'ALTER TABLE qualifications ADD COLUMN qualification_number VARCHAR(100) NULL',
+        'ALTER TABLE qualifications ADD COLUMN cpd_points INT DEFAULT 18',
+        'ALTER TABLE qualifications ADD COLUMN certificate_accent_color VARCHAR(20) NULL'
+      ];
+      for (const ddl of extraQualCols) {
+        try {
+          await pool.query(ddl);
+        } catch (_) {
+          // Ignored if column already exists
+        }
       }
 
       // 3. Check existing qualifications count

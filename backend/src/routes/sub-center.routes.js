@@ -22,7 +22,12 @@ export const ensureCertificatesColumns = async () => {
       { name: 'cert_number', type: 'VARCHAR(100) NULL' },
       { name: 'status', type: "ENUM('active', 'revoked') DEFAULT 'active'" },
       { name: 'pdf_url', type: 'VARCHAR(255) NULL' },
-      { name: 'issued_at', type: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP' }
+      { name: 'issued_at', type: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP' },
+      { name: 'qualification_number', type: 'VARCHAR(100) NULL' },
+      { name: 'qualification_subtitle', type: 'VARCHAR(255) NULL' },
+      { name: 'cpd_points', type: 'INT NULL' },
+      { name: 'achievement', type: "VARCHAR(100) DEFAULT 'DISTINCTION'" },
+      { name: 'certificate_accent_color', type: 'VARCHAR(20) NULL' }
     ];
 
     let existingColNames = new Set();
@@ -1325,12 +1330,17 @@ router.get('/certificates', async (req, res) => {
       const [passedWithoutCert] = await pool.query(
         `SELECT ea.id as assignment_id, s.name as student_name, 
                 COALESCE(e.name, pe.name, 'Certification Exam') as exam_name,
+                COALESCE(pe.qualification_number, e.qualification_number, q.qualification_number) as qualification_number,
+                COALESCE(pe.qualification_subtitle, e.qualification_subtitle, q.subtitle) as qualification_subtitle,
+                COALESCE(pe.cpd_points, e.cpd_points, q.cpd_points, 18) as cpd_points,
+                COALESCE(pe.certificate_accent_color, e.certificate_accent_color, q.certificate_accent_color) as certificate_accent_color,
                 ea.updated_at
          FROM exam_assignments ea
          JOIN students s ON ea.student_id = s.id
          JOIN batches b ON ea.batch_id = b.id
          LEFT JOIN exams e ON ea.exam_id = e.id
-         LEFT JOIN public_exams pe ON ea.exam_id = pe.id
+         LEFT JOIN public_exams pe ON (ea.exam_id = pe.id OR LOWER(TRIM(pe.name)) = LOWER(TRIM(e.name)))
+         LEFT JOIN qualifications q ON (pe.qualification_id = q.id OR LOWER(TRIM(q.name)) = LOWER(TRIM(COALESCE(e.name, pe.name))))
          LEFT JOIN certificates c ON ea.id = c.assignment_id
          WHERE (? IS NULL OR b.org_id = ? OR s.org_id = ?) AND ea.status = 'passed' AND c.id IS NULL`,
         [orgId, orgId, orgId]
@@ -1338,17 +1348,26 @@ router.get('/certificates', async (req, res) => {
 
       for (const missing of passedWithoutCert) {
         try {
+          const cpdPts = Number(missing.cpd_points ?? 18);
           const { pdfUrl, certificateNumber } = await CertificateService.generateParticipationCertificate(
             missing.student_name,
             missing.exam_name,
-            missing.updated_at || new Date()
+            missing.updated_at || new Date(),
+            null,
+            null,
+            {
+              qualificationNumber: missing.qualification_number || '',
+              qualificationSubtitle: missing.qualification_subtitle || '',
+              cpdPoints: cpdPts,
+              accentColor: missing.certificate_accent_color || null,
+            }
           );
           const certId = uuidv4();
           await pool.query(
-            `INSERT INTO certificates (id, assignment_id, cert_number, status, issued_at, pdf_url)
-             VALUES (?, ?, ?, 'active', NOW(), ?)
+            `INSERT INTO certificates (id, assignment_id, cert_number, status, issued_at, pdf_url, qualification_number, qualification_subtitle, cpd_points, certificate_accent_color)
+             VALUES (?, ?, ?, 'active', NOW(), ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE pdf_url = VALUES(pdf_url)`,
-            [certId, missing.assignment_id, certificateNumber, pdfUrl]
+            [certId, missing.assignment_id, certificateNumber, pdfUrl, missing.qualification_number || null, missing.qualification_subtitle || null, cpdPts, missing.certificate_accent_color || null]
           );
         } catch (genErr) {
           console.warn('Auto-reconcile certificate generation failed for assignment:', missing.assignment_id, genErr.message);

@@ -2,6 +2,7 @@ import express from 'express';
 import { pool } from '../db/connection.js';
 import { authenticateJWT, authorizeRoles } from '../middleware/auth.js';
 import { ensureQualificationsTable } from '../services/qualification-seeder.service.js';
+import { normalizeHexColor } from '../services/certificate.service.js';
 
 const router = express.Router();
 
@@ -99,12 +100,20 @@ router.post('/', async (req, res) => {
     image_url,
     icon_name,
     order_index,
-    is_active
+    is_active,
+    qualification_number,
+    cpd_points,
+    certificate_accent_color
   } = req.body;
 
   if (!name || !slug) {
     return res.status(400).json({ error: 'Qualification name and slug are required' });
   }
+
+  const parsedCpd = cpd_points !== undefined && cpd_points !== '' && cpd_points !== null
+    ? Math.max(0, parseInt(cpd_points, 10) || 0)
+    : 18;
+  const normalizedColor = normalizeHexColor(certificate_accent_color);
 
   try {
     // Check if slug exists
@@ -122,8 +131,9 @@ router.post('/', async (req, res) => {
         slug, name, subtitle, short_description, full_description,
         category, level, duration, assessment_type, validity,
         prerequisites, key_modules, who_should_attend, benefits,
-        badge_tag, image_url, icon_name, order_index, is_active
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        badge_tag, image_url, icon_name, order_index, is_active,
+        qualification_number, cpd_points, certificate_accent_color
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-'),
         name.trim(),
@@ -143,7 +153,10 @@ router.post('/', async (req, res) => {
         image_url || '',
         icon_name || 'mdi-certificate',
         order_index ?? 0,
-        is_active ?? true
+        is_active ?? true,
+        qualification_number ? String(qualification_number).trim() : null,
+        parsedCpd,
+        normalizedColor
       ]
     );
 
@@ -157,12 +170,40 @@ router.post('/', async (req, res) => {
         INSERT IGNORE INTO public_exams (
           id, name, qualification_id, description, duration_minutes,
           total_questions, total_marks, passing_marks, pass_percentage,
-          difficulty_level, status, slug, enable_certificate, enable_proctoring
-        ) VALUES (?, ?, ?, ?, 60, 10, 10, 5, 50, 'Medium', 'draft', ?, 1, 1)
-      `, [examId, name.trim(), qualId, short_description || subtitle || '', cleanSlug]);
+          difficulty_level, status, slug, enable_certificate, enable_proctoring,
+          qualification_number, qualification_subtitle, cpd_points, certificate_accent_color
+        ) VALUES (?, ?, ?, ?, 60, 10, 10, 5, 50, 'Medium', 'draft', ?, 1, 1, ?, ?, ?, ?)
+      `, [
+        examId,
+        name.trim(),
+        qualId,
+        short_description || subtitle || '',
+        cleanSlug,
+        qualification_number ? String(qualification_number).trim() : null,
+        subtitle || null,
+        parsedCpd,
+        normalizedColor
+      ]);
     } catch (examErr) {
       console.warn('Auto-create exam for qualification warning:', examErr.message);
     }
+
+    try {
+      await pool.query(`
+        INSERT IGNORE INTO exams (
+          id, name, description, duration_minutes, max_attempts, status,
+          qualification_number, qualification_subtitle, cpd_points, certificate_accent_color
+        ) VALUES (?, ?, ?, 60, 1, 'active', ?, ?, ?, ?)
+      `, [
+        examId,
+        name.trim(),
+        short_description || subtitle || '',
+        qualification_number ? String(qualification_number).trim() : null,
+        subtitle || null,
+        parsedCpd,
+        normalizedColor
+      ]);
+    } catch (_) {}
 
     res.status(201).json({ id: result.insertId, exam_id: examId, message: 'Qualification and certification exam created successfully' });
   } catch (error) {
@@ -193,12 +234,21 @@ router.put('/:id', async (req, res) => {
     image_url,
     icon_name,
     order_index,
-    is_active
+    is_active,
+    qualification_number,
+    cpd_points,
+    certificate_accent_color
   } = req.body;
 
   if (!name || !slug) {
     return res.status(400).json({ error: 'Qualification name and slug are required' });
   }
+
+  const parsedCpd = cpd_points !== undefined && cpd_points !== '' && cpd_points !== null
+    ? Math.max(0, parseInt(cpd_points, 10) || 0)
+    : 18;
+  const normalizedColor = normalizeHexColor(certificate_accent_color);
+  const cleanQualNum = qualification_number ? String(qualification_number).trim() : null;
 
   try {
     // Check if slug is used by another ID
@@ -232,6 +282,9 @@ router.put('/:id', async (req, res) => {
         icon_name = ?,
         order_index = ?,
         is_active = ?,
+        qualification_number = ?,
+        cpd_points = ?,
+        certificate_accent_color = ?,
         updated_at = NOW()
       WHERE id = ? AND deleted_at IS NULL`,
       [
@@ -254,20 +307,56 @@ router.put('/:id', async (req, res) => {
         icon_name || 'mdi-certificate',
         order_index ?? 0,
         is_active ?? true,
+        cleanQualNum,
+        parsedCpd,
+        normalizedColor,
         id
       ]
     );
 
-    // Sync exam name and slug in public_exams (1-to-1 mapping)
+    // Sync exam metadata in public_exams & exams (1-to-1 mapping)
+    const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
     try {
-      const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
       await pool.query(
-        'UPDATE public_exams SET name = ?, slug = ? WHERE qualification_id = ?',
-        [name.trim(), cleanSlug, id]
+        `UPDATE public_exams
+         SET name = ?, slug = ?, qualification_number = ?, qualification_subtitle = COALESCE(NULLIF(?, ''), qualification_subtitle), cpd_points = ?, certificate_accent_color = ?
+         WHERE qualification_id = ?`,
+        [name.trim(), cleanSlug, cleanQualNum, subtitle || '', parsedCpd, normalizedColor, id]
       );
     } catch (e) {
       console.warn('Sync exam for qualification warning:', e.message);
     }
+
+    try {
+      await pool.query(
+        `UPDATE exams
+         SET qualification_number = ?, qualification_subtitle = COALESCE(NULLIF(?, ''), qualification_subtitle), cpd_points = ?, certificate_accent_color = ?
+         WHERE id = ? OR LOWER(TRIM(name)) = LOWER(TRIM(?))`,
+        [cleanQualNum, subtitle || '', parsedCpd, normalizedColor, `exam-${cleanSlug}`, name.trim()]
+      );
+    } catch (_) {}
+
+    // Propagate updated CPD points & ribbon color to issued certificate records and invalidate cached PDFs
+    try {
+      await pool.query(
+        `UPDATE certificates c
+         JOIN exam_assignments ea ON c.assignment_id = ea.id
+         LEFT JOIN exams e ON ea.exam_id = e.id
+         LEFT JOIN public_exams pe ON ea.exam_id = pe.id
+         SET c.cpd_points = ?, c.certificate_accent_color = ?, c.qualification_number = ?, c.pdf_url = NULL
+         WHERE pe.qualification_id = ? OR ea.exam_id = ? OR LOWER(TRIM(COALESCE(e.name, pe.name, ''))) = LOWER(TRIM(?))`,
+        [parsedCpd, normalizedColor, cleanQualNum, id, `exam-${cleanSlug}`, name.trim()]
+      );
+    } catch (_) {}
+    try {
+      await pool.query(
+        `UPDATE public_exam_issued_certificates pc
+         JOIN public_exams pe ON pc.exam_id = pe.id
+         SET pc.cpd_points = ?, pc.certificate_accent_color = ?, pc.qualification_number = ?, pc.pdf_url = NULL
+         WHERE pe.qualification_id = ? OR pe.id = ?`,
+        [parsedCpd, normalizedColor, cleanQualNum, id, `exam-${cleanSlug}`]
+      );
+    } catch (_) {}
 
     res.json({ message: 'Qualification updated successfully' });
   } catch (error) {

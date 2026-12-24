@@ -4,6 +4,7 @@ import fsSync from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
+import { PNG } from 'pngjs';
 import { pool } from '../db/connection.js';
 import { CERTIFICATE_LAYOUT } from '../config/certificate-layout.js';
 import { QrService } from './qr.service.js';
@@ -17,6 +18,66 @@ if (!fsSync.existsSync(certsDir)) {
 }
 
 const MASTER_TEMPLATE_PATH = path.join(__dirname, '../../', CERTIFICATE_LAYOUT.masterTemplateRelativePath);
+const RIBBON_MASK_PATH = path.join(__dirname, '../../', CERTIFICATE_LAYOUT.ribbonMaskRelativePath);
+
+let cachedMaskPng = null;
+const tintedRibbonCache = new Map();
+
+export function normalizeHexColor(hex) {
+  if (!hex || typeof hex !== 'string') return null;
+  let clean = hex.trim();
+  if (!clean) return null;
+  if (!clean.startsWith('#')) clean = `#${clean}`;
+  if (/^#[0-9a-fA-F]{3}$/.test(clean)) {
+    clean = `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`;
+  }
+  if (!/^#[0-9a-fA-F]{6}$/.test(clean)) return null;
+  return clean.toUpperCase();
+}
+
+function getTintedRibbonPngBuffer(hexColor) {
+  const normalized = normalizeHexColor(hexColor);
+  const defaultHex = normalizeHexColor(CERTIFICATE_LAYOUT.defaultAccentColor) || '#8DC63F';
+  if (!normalized || normalized === defaultHex) return null;
+
+  if (tintedRibbonCache.has(normalized)) {
+    return tintedRibbonCache.get(normalized);
+  }
+
+  if (!fsSync.existsSync(RIBBON_MASK_PATH)) {
+    return null;
+  }
+
+  if (!cachedMaskPng) {
+    cachedMaskPng = PNG.sync.read(fsSync.readFileSync(RIBBON_MASK_PATH));
+  }
+
+  const targetR = parseInt(normalized.slice(1, 3), 16);
+  const targetG = parseInt(normalized.slice(3, 5), 16);
+  const targetB = parseInt(normalized.slice(5, 7), 16);
+
+  const out = new PNG({ width: cachedMaskPng.width, height: cachedMaskPng.height });
+  const srcData = cachedMaskPng.data;
+  const dstData = out.data;
+
+  for (let i = 0; i < srcData.length; i += 4) {
+    const alpha = srcData[i + 3];
+    if (alpha === 0) continue;
+    const shade = srcData[i] / 255;
+    dstData[i] = Math.round(targetR * shade);
+    dstData[i + 1] = Math.round(targetG * shade);
+    dstData[i + 2] = Math.round(targetB * shade);
+    dstData[i + 3] = alpha;
+  }
+
+  const buf = PNG.sync.write(out);
+  if (tintedRibbonCache.size >= 32) {
+    const firstKey = tintedRibbonCache.keys().next().value;
+    tintedRibbonCache.delete(firstKey);
+  }
+  tintedRibbonCache.set(normalized, buf);
+  return buf;
+}
 
 function formatAwardDate(input) {
   const d = input ? new Date(input) : new Date();
@@ -111,11 +172,12 @@ export class CertificateService {
       defaultCenter: 'GSFIN',
       validityYears: 3,
       verifyBaseUrl: CERTIFICATE_LAYOUT.verifyBaseUrl,
+      defaultAccentColor: CERTIFICATE_LAYOUT.defaultAccentColor,
     };
 
     try {
       const [rows] = await pool.query(
-        "SELECT `key`, `value` FROM system_config WHERE `key` IN ('certificate_logo', 'certificate_seal', 'certificate_sig1_image', 'certificate_sig1_name', 'certificate_sig1_title', 'certificate_default_center', 'certificate_validity_years', 'certificate_verify_base_url')"
+        "SELECT `key`, `value` FROM system_config WHERE `key` IN ('certificate_logo', 'certificate_seal', 'certificate_sig1_image', 'certificate_sig1_name', 'certificate_sig1_title', 'certificate_default_center', 'certificate_validity_years', 'certificate_verify_base_url', 'certificate_default_accent_color')"
       );
       for (const row of rows) {
         if (!row.value) continue;
@@ -133,6 +195,9 @@ export class CertificateService {
         else if (row.key === 'certificate_default_center') config.defaultCenter = row.value;
         else if (row.key === 'certificate_validity_years') config.validityYears = parseInt(row.value, 10) || 3;
         else if (row.key === 'certificate_verify_base_url') config.verifyBaseUrl = row.value;
+        else if (row.key === 'certificate_default_accent_color') {
+          config.defaultAccentColor = normalizeHexColor(row.value) || CERTIFICATE_LAYOUT.defaultAccentColor;
+        }
       }
     } catch (_) {
       // Fallback to defaults
@@ -155,6 +220,7 @@ export class CertificateService {
     certificateNumber,
     achievement = 'DISTINCTION',
     cpdPoints = 18,
+    accentColor = null,
     saveToDisk = false,
   }) {
     if (!fsSync.existsSync(MASTER_TEMPLATE_PATH)) {
@@ -164,6 +230,19 @@ export class CertificateService {
     const masterBytes = await fs.readFile(MASTER_TEMPLATE_PATH);
     const pdfDoc = await PDFDocument.load(masterBytes);
     const page = pdfDoc.getPages()[0];
+
+    // Recolor the right-edge curved ribbon if a non-default accent color is configured
+    let effectiveAccent = normalizeHexColor(accentColor);
+    if (!effectiveAccent) {
+      const cfg = await CertificateService.getCertificateConfig();
+      effectiveAccent = normalizeHexColor(cfg.defaultAccentColor) || CERTIFICATE_LAYOUT.defaultAccentColor;
+    }
+    const tintedPngBuffer = getTintedRibbonPngBuffer(effectiveAccent);
+    if (tintedPngBuffer) {
+      const tintedImage = await pdfDoc.embedPng(tintedPngBuffer);
+      const { width, height } = page.getSize();
+      page.drawImage(tintedImage, { x: 0, y: 0, width, height });
+    }
 
     const fonts = {
       serifBold: await pdfDoc.embedFont(StandardFonts.TimesRomanBold),
@@ -341,6 +420,7 @@ export class CertificateService {
       certificateNumber,
       achievement: extra.achievement || 'PASS',
       cpdPoints: extra.cpdPoints ?? 18,
+      accentColor: extra.accentColor || null,
       saveToDisk: true,
     });
   }

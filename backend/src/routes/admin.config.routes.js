@@ -7,6 +7,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import EmailService from '../services/email.service.js';
+import { CertificateService } from '../services/certificate.service.js';
 
 // Cleaned up invoice PDF generator
 
@@ -53,6 +54,51 @@ router.put('/', authenticateJWT, authorizeRoles('super_admin', 'main_admin'), as
     // (Removed invoice PDF logic)
   } catch (error) {
     res.status(500).json({ message: 'Failed to update configuration' });
+  }
+});
+
+// Live preview / sample download of the GSFIN A4 PDF Master Certificate
+router.post('/certificate-preview', authenticateJWT, authorizeRoles('super_admin', 'main_admin', 'sub_admin'), async (req, res) => {
+  try {
+    const {
+      studentName = 'Rishu Mohammed',
+      qualificationPrefix = 'GSFIN International Award in',
+      qualificationTitle = 'Codex HACCP',
+      qualificationSubtitle = '(Level 3 Food Safety Management)',
+      qualificationNumber = 'GBIA7301/3',
+      awardDate = new Date(),
+      certificateNumber = 'GFQ7301502',
+      achievement = 'DISTINCTION',
+      cpdPoints = 18,
+      accentColor = null,
+    } = req.body || {};
+
+    const { buffer } = await CertificateService.generateDynamicCertificatePdf({
+      studentName,
+      qualificationPrefix,
+      qualificationTitle,
+      qualificationSubtitle,
+      qualificationNumber,
+      awardDate,
+      certificateNumber,
+      achievement,
+      cpdPoints: Number(cpdPoints ?? 18),
+      accentColor: accentColor || null,
+      saveToDisk: false,
+    });
+
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
+    res.removeHeader('X-Frame-Options');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `${isDownload ? 'attachment' : 'inline'}; filename="GSFIN-Certificate-Preview.pdf"`
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(buffer);
+  } catch (error) {
+    console.error('[Admin Config] Certificate preview error:', error);
+    return res.status(500).json({ message: 'Failed to generate certificate preview', error: error.message });
   }
 });
 

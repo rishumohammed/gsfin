@@ -8,7 +8,7 @@ import { authenticateJWT, authorizeRoles, requirePermission } from '../middlewar
 import EmailService from '../services/email.service.js';
 import bcrypt from 'bcryptjs';
 import { gradeQuestion } from '../services/exam-grading.service.js';
-import { CertificateService } from '../services/certificate.service.js';
+import { CertificateService, normalizeHexColor } from '../services/certificate.service.js';
 import { getFrontendUrl } from '../utils/url-helper.js';
 
 const router = express.Router();
@@ -68,7 +68,11 @@ export async function ensurePublicExamsColumns() {
       { name: 'enable_proctoring', def: 'TINYINT(1) DEFAULT 0' },
       { name: 'max_proctoring_warnings', def: 'INT DEFAULT 3' },
       { name: 'enforce_fullscreen', def: 'TINYINT(1) DEFAULT 0' },
-      { name: 'proctoring_config', def: 'JSON NULL' }
+      { name: 'proctoring_config', def: 'JSON NULL' },
+      { name: 'qualification_number', def: 'VARCHAR(100) NULL' },
+      { name: 'qualification_subtitle', def: 'VARCHAR(255) NULL' },
+      { name: 'cpd_points', def: 'INT DEFAULT 18' },
+      { name: 'certificate_accent_color', def: 'VARCHAR(20) NULL' }
     ];
 
     for (const col of columns) {
@@ -81,6 +85,21 @@ export async function ensurePublicExamsColumns() {
     try {
       await pool.query('ALTER TABLE public_exam_attempts ADD COLUMN assigned_question_ids JSON NULL');
     } catch (_) {}
+
+    // Ensure certificate metadata columns on public_exam_issued_certificates
+    const pubCertExtraCols = [
+      'ALTER TABLE public_exam_issued_certificates ADD COLUMN qualification_number VARCHAR(100) NULL',
+      'ALTER TABLE public_exam_issued_certificates ADD COLUMN qualification_subtitle VARCHAR(255) NULL',
+      'ALTER TABLE public_exam_issued_certificates ADD COLUMN cpd_points INT NULL',
+      "ALTER TABLE public_exam_issued_certificates ADD COLUMN achievement VARCHAR(100) DEFAULT 'PASS'",
+      "ALTER TABLE public_exam_issued_certificates ADD COLUMN status ENUM('active', 'revoked') DEFAULT 'active'",
+      'ALTER TABLE public_exam_issued_certificates ADD COLUMN certificate_accent_color VARCHAR(20) NULL'
+    ];
+    for (const ddl of pubCertExtraCols) {
+      try {
+        await pool.query(ddl);
+      } catch (_) {}
+    }
 
     // Ensure standard food safety categories exist in public_exam_categories for foreign key integrity
     try {
@@ -282,11 +301,12 @@ router.post('/:id/duplicate', async (req, res) => {
     // Insert duplicated exam
     await connection.query(`
       INSERT INTO public_exams (
-        id, name, qualification_id, category_id, description, syllabus, duration_minutes, total_questions, total_marks, passing_marks, difficulty_level, status, slug, instructions, pass_percentage, negative_marking, randomize_questions, randomize_options, show_correct_answers, show_explanations, allow_retake, enable_certificate, anonymous_access, require_name, require_email, require_mobile, enable_proctoring, max_proctoring_warnings, enforce_fullscreen, proctoring_config
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, name, qualification_id, category_id, description, syllabus, duration_minutes, total_questions, total_marks, passing_marks, difficulty_level, status, slug, instructions, pass_percentage, negative_marking, randomize_questions, randomize_options, show_correct_answers, show_explanations, allow_retake, enable_certificate, anonymous_access, require_name, require_email, require_mobile, enable_proctoring, max_proctoring_warnings, enforce_fullscreen, proctoring_config, qualification_number, qualification_subtitle, cpd_points, certificate_accent_color
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       newExamId, newName, exam.qualification_id || null, exam.category_id, exam.description, exam.syllabus, exam.duration_minutes, exam.total_questions, exam.total_marks, exam.passing_marks, exam.difficulty_level, 'draft', newSlug,
-      exam.instructions, exam.pass_percentage, exam.negative_marking, exam.randomize_questions, exam.randomize_options, exam.show_correct_answers, exam.show_explanations, exam.allow_retake, exam.enable_certificate, exam.anonymous_access, exam.require_name, exam.require_email, exam.require_mobile, exam.enable_proctoring, exam.max_proctoring_warnings, exam.enforce_fullscreen, exam.proctoring_config || null
+      exam.instructions, exam.pass_percentage, exam.negative_marking, exam.randomize_questions, exam.randomize_options, exam.show_correct_answers, exam.show_explanations, exam.allow_retake, exam.enable_certificate, exam.anonymous_access, exam.require_name, exam.require_email, exam.require_mobile, exam.enable_proctoring, exam.max_proctoring_warnings, exam.enforce_fullscreen, exam.proctoring_config || null,
+      exam.qualification_number || null, exam.qualification_subtitle || null, exam.cpd_points ?? 18, exam.certificate_accent_color || null
     ]);
 
     // Copy questions
@@ -585,6 +605,10 @@ router.get('/', async (req, res) => {
     const [exams] = await pool.query(`
       SELECT e.*, c.name as category_name, c.slug as category_slug,
         q.name as qualification_name, q.slug as qualification_slug, q.category as qualification_category,
+        COALESCE(e.cpd_points, q.cpd_points, 18) as cpd_points,
+        COALESCE(e.qualification_number, q.qualification_number) as qualification_number,
+        COALESCE(e.qualification_subtitle, q.subtitle) as qualification_subtitle,
+        COALESCE(e.certificate_accent_color, q.certificate_accent_color) as certificate_accent_color,
         e.registration_status,
         (SELECT COUNT(*) FROM public_exam_questions WHERE exam_id = e.id) as question_count,
         (
@@ -628,7 +652,8 @@ router.post('/', async (req, res) => {
       negative_marking, randomize_questions, randomize_options, show_correct_answers, show_explanations,
       allow_retake, max_retakes, enable_certificate, anonymous_access, require_name, require_email,
       require_mobile, enable_proctoring, max_proctoring_warnings, enforce_fullscreen, proctoring_config,
-      registration_start_date, registration_end_date, exam_start_date, exam_end_date, image_url
+      registration_start_date, registration_end_date, exam_start_date, exam_end_date, image_url,
+      qualification_number, qualification_subtitle, cpd_points, certificate_accent_color
     } = req.body;
 
     if (!name || !slug) {
@@ -717,11 +742,17 @@ router.post('/', async (req, res) => {
 
     const id = uuidv4();
     const proctoringConfigStr = proctoring_config ? (typeof proctoring_config === 'object' ? JSON.stringify(proctoring_config) : proctoring_config) : null;
+    const parsedCpd = cpd_points !== undefined && cpd_points !== '' && cpd_points !== null
+      ? Math.max(0, parseInt(cpd_points, 10) || 0)
+      : 18;
+    const normalizedColor = normalizeHexColor(certificate_accent_color);
+    const cleanQualNum = qualification_number ? String(qualification_number).trim() : null;
+    const cleanQualSub = qualification_subtitle ? String(qualification_subtitle).trim() : null;
 
     await pool.query(`
       INSERT INTO public_exams (
-        id, name, qualification_id, category_id, description, syllabus, duration_minutes, total_questions, total_marks, passing_marks, difficulty_level, status, slug, instructions, pass_percentage, negative_marking, randomize_questions, randomize_options, show_correct_answers, show_explanations, allow_retake, max_retakes, enable_certificate, anonymous_access, require_name, require_email, require_mobile, enable_proctoring, max_proctoring_warnings, enforce_fullscreen, proctoring_config, registration_start_date, registration_end_date, exam_start_date, exam_end_date, image_url
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, name, qualification_id, category_id, description, syllabus, duration_minutes, total_questions, total_marks, passing_marks, difficulty_level, status, slug, instructions, pass_percentage, negative_marking, randomize_questions, randomize_options, show_correct_answers, show_explanations, allow_retake, max_retakes, enable_certificate, anonymous_access, require_name, require_email, require_mobile, enable_proctoring, max_proctoring_warnings, enforce_fullscreen, proctoring_config, registration_start_date, registration_end_date, exam_start_date, exam_end_date, image_url, qualification_number, qualification_subtitle, cpd_points, certificate_accent_color
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       id, name, qualification_id || null, targetCategoryId, description || null, syllabus || null,
       duration_minutes !== undefined && duration_minutes !== '' ? duration_minutes : 60,
@@ -738,8 +769,18 @@ router.post('/', async (req, res) => {
       require_name !== false, !!require_email, !!require_mobile,
       !!enable_proctoring, max_proctoring_warnings !== undefined ? max_proctoring_warnings : 3, !!enforce_fullscreen,
       proctoringConfigStr,
-      registration_start_date || null, registration_end_date || null, exam_start_date || null, exam_end_date || null, image_url || null
+      registration_start_date || null, registration_end_date || null, exam_start_date || null, exam_end_date || null, image_url || null,
+      cleanQualNum, cleanQualSub, parsedCpd, normalizedColor
     ]);
+
+    if (qualification_id) {
+      try {
+        await pool.query(
+          `UPDATE qualifications SET qualification_number = COALESCE(?, qualification_number), cpd_points = ?, certificate_accent_color = ? WHERE id = ?`,
+          [cleanQualNum, parsedCpd, normalizedColor, qualification_id]
+        );
+      } catch (_) {}
+    }
 
     res.status(201).json({ id, message: 'Exam created successfully' });
   } catch (error) {
@@ -757,7 +798,8 @@ router.put('/:id', async (req, res) => {
       'instructions', 'pass_percentage', 'negative_marking', 'randomize_questions', 'randomize_options',
       'show_correct_answers', 'show_explanations', 'allow_retake', 'max_retakes', 'enable_certificate', 'anonymous_access',
       'require_name', 'require_email', 'require_mobile', 'enable_proctoring', 'max_proctoring_warnings', 'enforce_fullscreen', 'proctoring_config',
-      'registration_start_date', 'registration_end_date', 'exam_start_date', 'exam_end_date', 'image_url'
+      'registration_start_date', 'registration_end_date', 'exam_start_date', 'exam_end_date', 'image_url',
+      'qualification_number', 'qualification_subtitle', 'cpd_points', 'certificate_accent_color'
     ];
     const updates = fields.filter(f => req.body[f] !== undefined);
     
@@ -779,7 +821,7 @@ router.put('/:id', async (req, res) => {
       }
     }
 
-    const [existing] = await pool.query('SELECT registration_end_date, exam_start_date, status, total_questions FROM public_exams WHERE id = ?', [req.params.id]);
+    const [existing] = await pool.query('SELECT qualification_id, name, slug, registration_end_date, exam_start_date, status, total_questions FROM public_exams WHERE id = ?', [req.params.id]);
     if (existing.length === 0) {
       return res.status(404).json({ message: 'Exam not found' });
     }
@@ -845,10 +887,90 @@ router.put('/:id', async (req, res) => {
       if (['duration_minutes', 'total_questions', 'total_marks', 'passing_marks', 'pass_percentage', 'negative_marking', 'max_retakes', 'max_proctoring_warnings'].includes(f)) {
         return req.body[f] === '' ? 0 : req.body[f];
       }
+      if (f === 'cpd_points') {
+        return req.body[f] === '' || req.body[f] === null ? 18 : Math.max(0, parseInt(req.body[f], 10) || 0);
+      }
+      if (f === 'certificate_accent_color') {
+        return normalizeHexColor(req.body[f]);
+      }
+      if (f === 'qualification_number' || f === 'qualification_subtitle') {
+        return req.body[f] ? String(req.body[f]).trim() : null;
+      }
       return req.body[f];
     });
 
     await pool.query(`UPDATE public_exams SET ${setClause} WHERE id = ?`, [...values, req.params.id]);
+
+    // Sync certificate metadata back to linked qualification and legacy exams catalog (1-to-1)
+    const linkedQualId = req.body.qualification_id || currentExam.qualification_id;
+    const examNameForSync = req.body.name || currentExam.name;
+    const examSlugForSync = req.body.slug || currentExam.slug;
+    const hasCertMetaUpdate = ['cpd_points', 'qualification_number', 'qualification_subtitle', 'certificate_accent_color'].some(k => req.body[k] !== undefined);
+    if (hasCertMetaUpdate) {
+      const syncedCpd = req.body.cpd_points !== undefined
+        ? (req.body.cpd_points === '' || req.body.cpd_points === null ? 18 : Math.max(0, parseInt(req.body.cpd_points, 10) || 0))
+        : undefined;
+      const syncedColor = req.body.certificate_accent_color !== undefined ? normalizeHexColor(req.body.certificate_accent_color) : undefined;
+      const syncedQualNum = req.body.qualification_number !== undefined ? (req.body.qualification_number ? String(req.body.qualification_number).trim() : null) : undefined;
+      const syncedSub = req.body.qualification_subtitle !== undefined ? (req.body.qualification_subtitle ? String(req.body.qualification_subtitle).trim() : null) : undefined;
+
+      if (linkedQualId) {
+        const qCols = [];
+        const qVals = [];
+        if (syncedCpd !== undefined) { qCols.push('cpd_points = ?'); qVals.push(syncedCpd); }
+        if (syncedQualNum !== undefined) { qCols.push('qualification_number = ?'); qVals.push(syncedQualNum); }
+        if (syncedColor !== undefined) { qCols.push('certificate_accent_color = ?'); qVals.push(syncedColor); }
+        if (qCols.length > 0) {
+          try {
+            await pool.query(`UPDATE qualifications SET ${qCols.join(', ')}, updated_at = NOW() WHERE id = ?`, [...qVals, linkedQualId]);
+          } catch (_) {}
+        }
+      }
+
+      const eCols = [];
+      const eVals = [];
+      if (syncedCpd !== undefined) { eCols.push('cpd_points = ?'); eVals.push(syncedCpd); }
+      if (syncedQualNum !== undefined) { eCols.push('qualification_number = ?'); eVals.push(syncedQualNum); }
+      if (syncedSub !== undefined) { eCols.push('qualification_subtitle = ?'); eVals.push(syncedSub); }
+      if (syncedColor !== undefined) { eCols.push('certificate_accent_color = ?'); eVals.push(syncedColor); }
+      if (eCols.length > 0) {
+        try {
+          await pool.query(
+            `UPDATE exams SET ${eCols.join(', ')} WHERE id = ? OR id = ? OR LOWER(TRIM(name)) = LOWER(TRIM(?))`,
+            [...eVals, req.params.id, `exam-${examSlugForSync}`, examNameForSync]
+          );
+        } catch (_) {}
+      }
+
+      // Propagate updated CPD points & ribbon color to issued certificate records and invalidate cached PDFs
+      const cCols = [];
+      const cVals = [];
+      if (syncedCpd !== undefined) { cCols.push('c.cpd_points = ?'); cVals.push(syncedCpd); }
+      if (syncedQualNum !== undefined) { cCols.push('c.qualification_number = ?'); cVals.push(syncedQualNum); }
+      if (syncedSub !== undefined) { cCols.push('c.qualification_subtitle = ?'); cVals.push(syncedSub); }
+      if (syncedColor !== undefined) { cCols.push('c.certificate_accent_color = ?'); cVals.push(syncedColor); }
+      if (cCols.length > 0) {
+        cCols.push('c.pdf_url = NULL');
+        try {
+          await pool.query(
+            `UPDATE certificates c
+             JOIN exam_assignments ea ON c.assignment_id = ea.id
+             LEFT JOIN exams e ON ea.exam_id = e.id
+             SET ${cCols.join(', ')}
+             WHERE ea.exam_id = ? OR ea.exam_id = ? OR LOWER(TRIM(COALESCE(e.name, ''))) = LOWER(TRIM(?))`,
+            [...cVals, req.params.id, `exam-${examSlugForSync}`, examNameForSync]
+          );
+        } catch (_) {}
+        try {
+          const pcCols = cCols.map(col => col.replace(/^c\./, ''));
+          await pool.query(
+            `UPDATE public_exam_issued_certificates SET ${pcCols.join(', ')} WHERE exam_id = ?`,
+            [...cVals, req.params.id]
+          );
+        } catch (_) {}
+      }
+    }
+
     res.json({ message: 'Exam updated successfully' });
   } catch (error) {
     console.error('Update admin exam error:', error);
@@ -1617,7 +1739,15 @@ router.put('/issued-certificates/:certId', async (req, res) => {
     if (!candidate_name) return res.status(400).json({ message: 'Candidate name is required' });
 
     const [certs] = await pool.query(
-      'SELECT c.*, e.name as exam_name FROM public_exam_issued_certificates c JOIN public_exams e ON c.exam_id = e.id WHERE c.id = ?',
+      `SELECT c.*, e.name as exam_name,
+              COALESCE(c.qualification_number, e.qualification_number, q.qualification_number) as resolved_qual_num,
+              COALESCE(c.qualification_subtitle, e.qualification_subtitle, q.subtitle) as resolved_qual_sub,
+              COALESCE(c.cpd_points, e.cpd_points, q.cpd_points, 18) as resolved_cpd_points,
+              COALESCE(c.certificate_accent_color, e.certificate_accent_color, q.certificate_accent_color) as resolved_accent_color
+       FROM public_exam_issued_certificates c
+       JOIN public_exams e ON c.exam_id = e.id
+       LEFT JOIN qualifications q ON e.qualification_id = q.id
+       WHERE c.id = ?`,
       [req.params.certId]
     );
     if (certs.length === 0) return res.status(404).json({ message: 'Certificate not found' });
@@ -1635,7 +1765,20 @@ router.put('/issued-certificates/:certId', async (req, res) => {
     } catch (_) {}
     
     // Generate new PDF
-    const { pdfUrl } = await CertificateService.generateParticipationCertificate(candidate_name, cert.exam_name, cert.created_at, logoAbsPath);
+    const { pdfUrl } = await CertificateService.generateParticipationCertificate(
+      candidate_name,
+      cert.exam_name,
+      cert.created_at,
+      logoAbsPath,
+      cert.certificate_number || null,
+      {
+        qualificationNumber: cert.resolved_qual_num || '',
+        qualificationSubtitle: cert.resolved_qual_sub || '',
+        cpdPoints: Number(cert.resolved_cpd_points ?? 18),
+        accentColor: cert.resolved_accent_color || null,
+        achievement: cert.achievement || 'PASS',
+      }
+    );
     
     // Delete old PDF
     const oldPdfPath = path.join(__dirname, '../../', cert.pdf_url);

@@ -56,6 +56,7 @@
             <thead>
               <tr>
                 <th>Qualification Standard</th>
+                <th>Certificate (CPD / Color)</th>
                 <th>Status</th>
                 <th>Display Order</th>
                 <th class="th-actions">Actions</th>
@@ -63,12 +64,12 @@
             </thead>
             <tbody>
               <tr v-if="loading">
-                <td colspan="4" class="text-center py-8 text-slate-500">
+                <td colspan="5" class="text-center py-8 text-slate-500">
                   <span class="spinner-sm-red"></span> Loading Qualifications...
                 </td>
               </tr>
               <tr v-else-if="filteredQualifications.length === 0">
-                <td colspan="4" class="text-center py-8 text-slate-500">
+                <td colspan="5" class="text-center py-8 text-slate-500">
                   <i class="mdi mdi-certificate-outline text-3xl block mb-2 text-slate-400"></i>
                   No Qualifications Found
                 </td>
@@ -83,6 +84,18 @@
                       <div class="qual-name">{{ q.name }}</div>
                       <div class="qual-sub text-slate-500">{{ q.subtitle || q.short_description }}</div>
                     </div>
+                  </div>
+                </td>
+                <td>
+                  <div class="cert-meta-cell">
+                    <span class="cpd-pill">{{ q.cpd_points ?? 18 }} CPD</span>
+                    <span class="color-dot-pill" :title="q.certificate_accent_color || '#8DC63F (Default)'">
+                      <span
+                        class="color-dot-swatch"
+                        :style="{ backgroundColor: q.certificate_accent_color || '#8DC63F' }"
+                      ></span>
+                      <span class="color-dot-code">{{ q.certificate_accent_color || 'Default' }}</span>
+                    </span>
                   </div>
                 </td>
                 <td>
@@ -321,6 +334,24 @@
                   <label class="form-label">Banner Image URL</label>
                   <input v-model="editedItem.image_url" type="text" placeholder="/img/course-haccp.jpg" class="modal-input" />
                 </div>
+
+                <div class="cert-settings-box mt-4">
+                  <div class="cert-settings-title">Certificate &amp; CPD Settings</div>
+                  <div class="form-row-2 mb-3">
+                    <div class="form-group">
+                      <label class="form-label">CPD Points</label>
+                      <input v-model.number="editedItem.cpd_points" type="number" min="0" max="999" placeholder="18" class="modal-input" />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">Qualification Number</label>
+                      <input v-model="editedItem.qualification_number" type="text" placeholder="e.g. GBIA7301/3" class="modal-input" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">Certificate Ribbon Color</label>
+                    <CertificateAccentColorPicker v-model="editedItem.certificate_accent_color" />
+                  </div>
+                </div>
               </div>
 
               <!-- TAB 2: CURRICULUM & MODULES -->
@@ -418,6 +449,7 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { useApi } from '@/composables/useApi';
 import AppPagination from '@/components/common/AppPagination.vue';
+import CertificateAccentColorPicker from '@/components/admin/CertificateAccentColorPicker.vue';
 
 definePageMeta({
   layout: 'dashboard',
@@ -460,7 +492,10 @@ const defaultItem = {
   image_url: '',
   icon_name: 'mdi-certificate',
   order_index: 0,
-  is_active: true
+  is_active: true,
+  qualification_number: '',
+  cpd_points: 18,
+  certificate_accent_color: ''
 };
 
 const editedItem = ref({ ...defaultItem });
@@ -554,6 +589,9 @@ const openDialog = (item?: any) => {
   if (item) {
     editedItem.value = {
       ...item,
+      cpd_points: item.cpd_points ?? 18,
+      qualification_number: item.qualification_number || '',
+      certificate_accent_color: item.certificate_accent_color || '',
       prerequisites: Array.isArray(item.prerequisites) ? [...item.prerequisites] : [],
       key_modules: Array.isArray(item.key_modules) ? [...item.key_modules] : [],
       who_should_attend: Array.isArray(item.who_should_attend) ? [...item.who_should_attend] : [],
@@ -688,6 +726,60 @@ const deleteItem = async () => {
 
 .qual-name { font-weight: 600; color: #0F172A; }
 .qual-sub { font-size: 0.78rem; line-height: 1.3; max-width: 300px; }
+
+.cert-meta-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cpd-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #FEF2F2;
+  border: 1px solid rgba(227, 27, 35, 0.2);
+  color: #E31B23;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.color-dot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #F8FAFC;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: #334155;
+}
+.color-dot-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.2);
+  flex-shrink: 0;
+}
+.color-dot-code {
+  font-family: 'JetBrains Mono', monospace;
+}
+.cert-settings-box {
+  background: #F8FAFC;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.cert-settings-title {
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
+  margin-bottom: 12px;
+}
 
 .badge-chip {
   display: inline-block;

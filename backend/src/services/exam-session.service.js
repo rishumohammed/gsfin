@@ -114,13 +114,18 @@ export class ExamSessionService {
                   COALESCE(b.enable_certificate, e.enable_certificate, pe.enable_certificate, 1) as enable_certificate,
                   COALESCE(b.enable_proctoring, e.enable_proctoring, 0) as enable_proctoring,
                   s.name as student_name, s.email as student_email,
-                  COALESCE(e.name, pe.name, 'Certification Exam') as exam_name
+                  COALESCE(e.name, pe.name, 'Certification Exam') as exam_name,
+                  COALESCE(pe.qualification_number, e.qualification_number, q.qualification_number) as qualification_number,
+                  COALESCE(pe.qualification_subtitle, e.qualification_subtitle, q.subtitle) as qualification_subtitle,
+                  COALESCE(pe.cpd_points, e.cpd_points, q.cpd_points, 18) as cpd_points,
+                  COALESCE(pe.certificate_accent_color, e.certificate_accent_color, q.certificate_accent_color) as certificate_accent_color
            FROM exam_attempts att
            JOIN exam_assignments ea ON att.assignment_id = ea.id
            JOIN batches b ON ea.batch_id = b.id
            JOIN students s ON ea.student_id = s.id
            LEFT JOIN exams e ON ea.exam_id = e.id
-           LEFT JOIN public_exams pe ON ea.exam_id = pe.id
+           LEFT JOIN public_exams pe ON (ea.exam_id = pe.id OR LOWER(TRIM(pe.name)) = LOWER(TRIM(e.name)))
+           LEFT JOIN qualifications q ON (pe.qualification_id = q.id OR LOWER(TRIM(q.name)) = LOWER(TRIM(COALESCE(e.name, pe.name))))
            WHERE att.id = ? FOR UPDATE`,
           [attemptId]
         );
@@ -219,10 +224,20 @@ export class ExamSessionService {
           // Generate Certificate only if certificates are enabled for this exam / batch
           if (isCertEnabled) {
             try {
+              const certMeta = {
+                qualificationNumber: att.qualification_number || '',
+                qualificationSubtitle: att.qualification_subtitle || '',
+                cpdPoints: Number(att.cpd_points ?? 18),
+                accentColor: att.certificate_accent_color || null,
+                achievement: percentage >= 75 ? 'DISTINCTION' : 'PASS',
+              };
               const { buffer, pdfUrl, certificateNumber } = await CertificateService.generateParticipationCertificate(
                 att.student_name,
                 att.exam_name,
-                endedAt
+                endedAt,
+                null,
+                null,
+                certMeta
               );
               certDetails = { pdfUrl, certificateNumber };
 
@@ -231,22 +246,39 @@ export class ExamSessionService {
 
               try {
                 await connection.query(
-                  `INSERT INTO certificates (id, assignment_id, cert_number, status, issued_at, pdf_url)
-                   VALUES (?, ?, ?, 'active', NOW(), ?)
+                  `INSERT INTO certificates (id, assignment_id, cert_number, status, issued_at, pdf_url, qualification_number, qualification_subtitle, cpd_points, achievement, certificate_accent_color)
+                   VALUES (?, ?, ?, 'active', NOW(), ?, ?, ?, ?, ?, ?)
                    ON DUPLICATE KEY UPDATE 
                      pdf_url = VALUES(pdf_url),
                      cert_number = COALESCE(cert_number, VALUES(cert_number)),
+                     qualification_number = VALUES(qualification_number),
+                     qualification_subtitle = VALUES(qualification_subtitle),
+                     cpd_points = VALUES(cpd_points),
+                     achievement = VALUES(achievement),
+                     certificate_accent_color = VALUES(certificate_accent_color),
                      status = 'active'`,
-                  [certId, assignmentId, certNo, pdfUrl]
+                  [certId, assignmentId, certNo, pdfUrl, certMeta.qualificationNumber || null, certMeta.qualificationSubtitle || null, certMeta.cpdPoints, certMeta.achievement, certMeta.accentColor]
                 );
               } catch (certInsertErr) {
-                // Fallback for schema without cert_number / status
-                await connection.query(
-                  `INSERT INTO certificates (id, assignment_id, issued_at, pdf_url)
-                   VALUES (?, ?, NOW(), ?)
-                   ON DUPLICATE KEY UPDATE pdf_url = VALUES(pdf_url)`,
-                  [certId, assignmentId, pdfUrl]
-                );
+                // Fallback for schema without extended metadata columns
+                try {
+                  await connection.query(
+                    `INSERT INTO certificates (id, assignment_id, cert_number, status, issued_at, pdf_url)
+                     VALUES (?, ?, ?, 'active', NOW(), ?)
+                     ON DUPLICATE KEY UPDATE 
+                       pdf_url = VALUES(pdf_url),
+                       cert_number = COALESCE(cert_number, VALUES(cert_number)),
+                       status = 'active'`,
+                    [certId, assignmentId, certNo, pdfUrl]
+                  );
+                } catch (_) {
+                  await connection.query(
+                    `INSERT INTO certificates (id, assignment_id, issued_at, pdf_url)
+                     VALUES (?, ?, NOW(), ?)
+                     ON DUPLICATE KEY UPDATE pdf_url = VALUES(pdf_url)`,
+                    [certId, assignmentId, pdfUrl]
+                  );
+                }
               }
 
               // Dispatch Certificate by Email directly to candidate!

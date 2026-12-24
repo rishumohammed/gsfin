@@ -9,6 +9,8 @@ export const CERTIFICATE_LAYOUT = {
     height: 842.25,
   },
   masterTemplateRelativePath: 'assets/templates/gsfin-certificate-master.pdf',
+  ribbonMaskRelativePath: 'assets/templates/ribbon-mask.png',
+  defaultAccentColor: '#8DC63F',
   verifyBaseUrl: 'https://www.gsfin.uk/verify',
 
   fields: {

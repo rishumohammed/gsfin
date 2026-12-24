@@ -864,10 +864,15 @@ router.get('/attempts/:id/certificate', async (req, res) => {
 
     // Fetch result & attempt details
     const [rows] = await pool.query(`
-      SELECT r.*, a.guest_name, a.guest_email, a.proctoring_status, e.name as exam_name, e.total_marks, e.enable_certificate, e.enable_proctoring
+      SELECT r.*, a.guest_name, a.guest_email, a.proctoring_status, e.name as exam_name, e.total_marks, e.enable_certificate, e.enable_proctoring,
+             COALESCE(e.qualification_number, q.qualification_number) as qualification_number,
+             COALESCE(e.qualification_subtitle, q.subtitle) as qualification_subtitle,
+             COALESCE(e.cpd_points, q.cpd_points, 18) as cpd_points,
+             COALESCE(e.certificate_accent_color, q.certificate_accent_color) as certificate_accent_color
       FROM public_exam_results r
       JOIN public_exam_attempts a ON r.attempt_id = a.id
       JOIN public_exams e ON r.exam_id = e.id
+      LEFT JOIN qualifications q ON e.qualification_id = q.id
       WHERE r.attempt_id = ?
     `, [attemptId]);
 
@@ -919,11 +924,21 @@ router.get('/attempts/:id/certificate', async (req, res) => {
       }
     } catch (_) {}
 
+    const certMeta = {
+      qualificationNumber: data.qualification_number || '',
+      qualificationSubtitle: data.qualification_subtitle || '',
+      cpdPoints: Number(data.cpd_points ?? 18),
+      accentColor: data.certificate_accent_color || null,
+      achievement: Number(data.percentage || 0) >= 75 ? 'DISTINCTION' : 'PASS',
+    };
+
     const { buffer, pdfUrl, certificateNumber } = await CertificateService.generateParticipationCertificate(
       finalCandidateName,
       finalExamName,
       new Date(),
-      logoAbsPath
+      logoAbsPath,
+      null,
+      certMeta
     );
 
     // Save issued certificate record
@@ -931,12 +946,32 @@ router.get('/attempts/:id/certificate', async (req, res) => {
     try {
       await pool.query(`
         INSERT INTO public_exam_issued_certificates 
-          (id, exam_id, attempt_id, candidate_name, candidate_email, pdf_url, certificate_number)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE pdf_url = VALUES(pdf_url), certificate_number = VALUES(certificate_number)
-      `, [certId, data.exam_id, attemptId, finalCandidateName, data.guest_email || 'candidate@gsfin.org', pdfUrl, certificateNumber]);
+          (id, exam_id, attempt_id, candidate_name, candidate_email, pdf_url, certificate_number, qualification_number, qualification_subtitle, cpd_points, achievement, certificate_accent_color)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          pdf_url = VALUES(pdf_url),
+          certificate_number = VALUES(certificate_number),
+          qualification_number = VALUES(qualification_number),
+          qualification_subtitle = VALUES(qualification_subtitle),
+          cpd_points = VALUES(cpd_points),
+          achievement = VALUES(achievement),
+          certificate_accent_color = VALUES(certificate_accent_color)
+      `, [
+        certId, data.exam_id, attemptId, finalCandidateName, data.guest_email || 'candidate@gsfin.org',
+        pdfUrl, certificateNumber, certMeta.qualificationNumber || null, certMeta.qualificationSubtitle || null,
+        certMeta.cpdPoints, certMeta.achievement, certMeta.accentColor
+      ]);
     } catch (saveErr) {
-      console.warn('Failed to save public_exam_issued_certificates record:', saveErr.message);
+      try {
+        await pool.query(`
+          INSERT INTO public_exam_issued_certificates 
+            (id, exam_id, attempt_id, candidate_name, candidate_email, pdf_url, certificate_number)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE pdf_url = VALUES(pdf_url), certificate_number = VALUES(certificate_number)
+        `, [certId, data.exam_id, attemptId, finalCandidateName, data.guest_email || 'candidate@gsfin.org', pdfUrl, certificateNumber]);
+      } catch (e2) {
+        console.warn('Failed to save public_exam_issued_certificates record:', e2.message);
+      }
     }
 
     const generatedPath = path.join(process.cwd(), pdfUrl.startsWith('/') ? pdfUrl : '/' + pdfUrl);

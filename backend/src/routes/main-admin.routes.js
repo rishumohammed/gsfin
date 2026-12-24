@@ -1543,11 +1543,45 @@ router.post('/certificates/issue-direct', async (req, res) => {
     // 4. Issue certificate
     const certId = uuidv4();
     const certNumber = `GSFIN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
-    await pool.query(
-      `INSERT INTO certificates (id, assignment_id, cert_number, status, issued_at)
-       VALUES (?, ?, ?, 'active', NOW())`,
-      [certId, assignmentId, certNumber]
-    );
+    let examMeta = {};
+    try {
+      const [metaRows] = await pool.query(
+        `SELECT
+           COALESCE(pe.qualification_number, e.qualification_number, q.qualification_number) as qualification_number,
+           COALESCE(pe.qualification_subtitle, e.qualification_subtitle, q.subtitle) as qualification_subtitle,
+           COALESCE(pe.cpd_points, e.cpd_points, q.cpd_points, 18) as cpd_points,
+           COALESCE(pe.certificate_accent_color, e.certificate_accent_color, q.certificate_accent_color) as certificate_accent_color
+         FROM exams e
+         LEFT JOIN public_exams pe ON (pe.id = e.id OR LOWER(TRIM(pe.name)) = LOWER(TRIM(e.name)))
+         LEFT JOIN qualifications q ON (pe.qualification_id = q.id OR LOWER(TRIM(q.name)) = LOWER(TRIM(e.name)))
+         WHERE e.id = ?
+         LIMIT 1`,
+        [examId]
+      );
+      if (metaRows.length > 0) examMeta = metaRows[0];
+    } catch (_) {}
+
+    try {
+      await pool.query(
+        `INSERT INTO certificates (id, assignment_id, cert_number, status, issued_at, qualification_number, qualification_subtitle, cpd_points, certificate_accent_color)
+         VALUES (?, ?, ?, 'active', NOW(), ?, ?, ?, ?)`,
+        [
+          certId,
+          assignmentId,
+          certNumber,
+          examMeta.qualification_number || null,
+          examMeta.qualification_subtitle || null,
+          Number(examMeta.cpd_points ?? 18),
+          examMeta.certificate_accent_color || null
+        ]
+      );
+    } catch (_) {
+      await pool.query(
+        `INSERT INTO certificates (id, assignment_id, cert_number, status, issued_at)
+         VALUES (?, ?, ?, 'active', NOW())`,
+        [certId, assignmentId, certNumber]
+      );
+    }
 
     res.json({
       success: true,
@@ -1595,12 +1629,18 @@ router.get('/certificates/:certNumber/download', async (req, res) => {
 
     // 1. Look in certificates table
     const [certs] = await pool.query(
-      `SELECT c.*, s.name as student_name, COALESCE(e.name, 'Certification Exam') as exam_name
+      `SELECT c.*, s.name as student_name, COALESCE(e.name, pe.name, 'Certification Exam') as exam_name,
+              COALESCE(pe.qualification_number, e.qualification_number, q.qualification_number, c.qualification_number) as resolved_qual_num,
+              COALESCE(pe.qualification_subtitle, e.qualification_subtitle, q.subtitle, c.qualification_subtitle) as resolved_qual_sub,
+              COALESCE(pe.cpd_points, e.cpd_points, q.cpd_points, c.cpd_points, 18) as resolved_cpd_points,
+              COALESCE(pe.certificate_accent_color, e.certificate_accent_color, q.certificate_accent_color, c.certificate_accent_color) as resolved_accent_color
        FROM certificates c
        JOIN exam_assignments ea ON c.assignment_id = ea.id
        JOIN students s ON ea.student_id = s.id
        LEFT JOIN batches b ON ea.batch_id = b.id
-       LEFT JOIN exams e ON b.exam_id = e.id
+       LEFT JOIN exams e ON COALESCE(ea.exam_id, b.exam_id) = e.id
+       LEFT JOIN public_exams pe ON (COALESCE(ea.exam_id, b.exam_id) = pe.id OR LOWER(TRIM(pe.name)) = LOWER(TRIM(e.name)))
+       LEFT JOIN qualifications q ON (pe.qualification_id = q.id OR LOWER(TRIM(q.name)) = LOWER(TRIM(COALESCE(e.name, pe.name))))
        WHERE c.cert_number = ? OR c.id = ?`,
       [certNumber, certNumber]
     );
@@ -1620,7 +1660,14 @@ router.get('/certificates/:certNumber/download', async (req, res) => {
           cert.exam_name,
           cert.issued_at || new Date(),
           null,
-          cert.cert_number
+          cert.cert_number,
+          {
+            qualificationNumber: cert.resolved_qual_num || '',
+            qualificationSubtitle: cert.resolved_qual_sub || '',
+            cpdPoints: Number(cert.resolved_cpd_points ?? 18),
+            accentColor: cert.resolved_accent_color || null,
+            achievement: cert.achievement || 'DISTINCTION',
+          }
         );
         await pool.query('UPDATE certificates SET pdf_url = ? WHERE id = ?', [pdfUrl, cert.id]);
         const newPath = path.resolve(__dirname, '../../', pdfUrl.replace(/^\//, ''));
@@ -1634,9 +1681,14 @@ router.get('/certificates/:certNumber/download', async (req, res) => {
 
     // 2. Look in public_exam_issued_certificates
     const [pubCerts] = await pool.query(
-      `SELECT c.*, COALESCE(e.name, 'Certification Exam') as exam_name
+      `SELECT c.*, COALESCE(e.name, 'Certification Exam') as exam_name,
+              COALESCE(e.qualification_number, q.qualification_number, c.qualification_number) as resolved_qual_num,
+              COALESCE(e.qualification_subtitle, q.subtitle, c.qualification_subtitle) as resolved_qual_sub,
+              COALESCE(e.cpd_points, q.cpd_points, c.cpd_points, 18) as resolved_cpd_points,
+              COALESCE(e.certificate_accent_color, q.certificate_accent_color, c.certificate_accent_color) as resolved_accent_color
        FROM public_exam_issued_certificates c
        LEFT JOIN public_exams e ON c.exam_id = e.id
+       LEFT JOIN qualifications q ON e.qualification_id = q.id
        WHERE c.certificate_number = ? OR c.id = ? OR CONCAT('CERT-PUB-', UPPER(SUBSTRING(c.id, 1, 8))) = ?`,
       [certNumber, certNumber, certNumber]
     );
@@ -1655,7 +1707,14 @@ router.get('/certificates/:certNumber/download', async (req, res) => {
           pubCert.exam_name,
           pubCert.created_at || new Date(),
           null,
-          pubCert.certificate_number
+          pubCert.certificate_number,
+          {
+            qualificationNumber: pubCert.resolved_qual_num || '',
+            qualificationSubtitle: pubCert.resolved_qual_sub || '',
+            cpdPoints: Number(pubCert.resolved_cpd_points ?? 18),
+            accentColor: pubCert.resolved_accent_color || null,
+            achievement: pubCert.achievement || 'PASS',
+          }
         );
         await pool.query('UPDATE public_exam_issued_certificates SET pdf_url = ? WHERE id = ?', [pdfUrl, pubCert.id]);
         const newPath = path.resolve(__dirname, '../../', pdfUrl.replace(/^\//, ''));

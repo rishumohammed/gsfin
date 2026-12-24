@@ -224,6 +224,54 @@
                   ></textarea>
                 </div>
 
+                <!-- Certificate Metadata & Ribbon Color -->
+                <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/70 mb-4">
+                  <div class="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-3">
+                    Certificate Metadata &amp; Ribbon Design (Synced with Certification)
+                  </div>
+                  <v-row dense class="mb-2">
+                    <v-col cols="12" sm="4">
+                      <div class="form-group">
+                        <label class="form-label">CPD Points</label>
+                        <input
+                          v-model.number="fields.cpd_points"
+                          type="number"
+                          min="0"
+                          max="999"
+                          placeholder="18"
+                          class="form-input"
+                        />
+                      </div>
+                    </v-col>
+                    <v-col cols="12" sm="4">
+                      <div class="form-group">
+                        <label class="form-label">Qualification Number</label>
+                        <input
+                          v-model="fields.qualification_number"
+                          type="text"
+                          placeholder="e.g. GBIA7301/3"
+                          class="form-input"
+                        />
+                      </div>
+                    </v-col>
+                    <v-col cols="12" sm="4">
+                      <div class="form-group">
+                        <label class="form-label">Certificate Subtitle</label>
+                        <input
+                          v-model="fields.qualification_subtitle"
+                          type="text"
+                          placeholder="e.g. (Food Safety Management)"
+                          class="form-input"
+                        />
+                      </div>
+                    </v-col>
+                  </v-row>
+                  <div class="form-group mt-2">
+                    <label class="form-label">Certificate Ribbon Accent Color</label>
+                    <CertificateAccentColorPicker v-model="fields.certificate_accent_color" />
+                  </div>
+                </div>
+
                 <div class="form-group mt-4">
                   <label class="form-label">Exam Cover Artwork</label>
                   
@@ -841,6 +889,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useApi } from '@/composables/useApi';
+import CertificateAccentColorPicker from '@/components/admin/CertificateAccentColorPicker.vue';
 
 definePageMeta({
   layout: 'dashboard',
@@ -899,7 +948,11 @@ const fields = ref<any>({
     hold_certificate: true
   },
   status: 'draft',
-  image_url: ''
+  image_url: '',
+  cpd_points: 18,
+  qualification_number: '',
+  qualification_subtitle: '',
+  certificate_accent_color: ''
 });
 
 const baseUrl = useRuntimeConfig().public.apiBase;
@@ -969,6 +1022,12 @@ function onQualificationChange() {
     if (!fields.value.instructions) {
       fields.value.instructions = 'Standard proctored examination for GSFIN Certification. 10 questions randomly sampled from question bank pool. 50% required to pass.';
     }
+    fields.value.cpd_points = qual.cpd_points ?? 18;
+    fields.value.qualification_number = qual.qualification_number || '';
+    if (!fields.value.qualification_subtitle && qual.subtitle) {
+      fields.value.qualification_subtitle = qual.subtitle;
+    }
+    fields.value.certificate_accent_color = qual.certificate_accent_color || '';
   }
 }
 
@@ -1026,7 +1085,11 @@ async function fetchExamDetails() {
           };
         })(),
         status: examMatch.status,
-        image_url: examMatch.image_url || ''
+        image_url: examMatch.image_url || '',
+        cpd_points: examMatch.cpd_points ?? 18,
+        qualification_number: examMatch.qualification_number || '',
+        qualification_subtitle: examMatch.qualification_subtitle || '',
+        certificate_accent_color: examMatch.certificate_accent_color || ''
       };
     }
   } catch (err) {

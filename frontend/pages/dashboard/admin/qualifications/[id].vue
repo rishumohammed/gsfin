@@ -193,6 +193,21 @@
                   <span class="meta-title">Display Order Index:</span>
                   <span class="font-semibold text-slate-800">#{{ qual.order_index }}</span>
                 </div>
+                <div class="meta-row">
+                  <span class="meta-title">CPD Points:</span>
+                  <span class="font-semibold text-slate-800">{{ qual.cpd_points ?? 18 }} Points</span>
+                </div>
+                <div class="meta-row">
+                  <span class="meta-title">Qualification Number:</span>
+                  <code class="font-mono text-slate-800 bg-slate-100 px-2 py-1 rounded">{{ qual.qualification_number || 'GBIA7301/3' }}</code>
+                </div>
+                <div class="meta-row">
+                  <span class="meta-title">Certificate Ribbon Color:</span>
+                  <span class="inline-flex items-center gap-2 font-mono text-slate-800">
+                    <span class="inline-block w-3 h-3 rounded-full border border-slate-300" :style="{ backgroundColor: qual.certificate_accent_color || '#8DC63F' }"></span>
+                    {{ qual.certificate_accent_color || '#8DC63F (Default)' }}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -290,6 +305,24 @@
                   <label class="form-label">Banner Image URL</label>
                   <input v-model="editedItem.image_url" type="text" placeholder="/img/course-haccp.jpg" class="modal-input" />
                 </div>
+
+                <div class="cert-settings-box mt-4">
+                  <div class="cert-settings-title">Certificate &amp; CPD Settings</div>
+                  <div class="form-row-2 mb-3">
+                    <div class="form-group">
+                      <label class="form-label">CPD Points</label>
+                      <input v-model.number="editedItem.cpd_points" type="number" min="0" max="999" placeholder="18" class="modal-input" />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">Qualification Number</label>
+                      <input v-model="editedItem.qualification_number" type="text" placeholder="e.g. GBIA7301/3" class="modal-input" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">Certificate Ribbon Color</label>
+                    <CertificateAccentColorPicker v-model="editedItem.certificate_accent_color" />
+                  </div>
+                </div>
               </div>
 
               <!-- TAB 2: CURRICULUM & MODULES -->
@@ -366,6 +399,7 @@
 import { ref, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useApi } from '@/composables/useApi';
+import CertificateAccentColorPicker from '@/components/admin/CertificateAccentColorPicker.vue';
 
 definePageMeta({
   layout: 'dashboard',
@@ -404,6 +438,9 @@ const openEditModal = () => {
   modalTab.value = 'basic';
   editedItem.value = {
     ...qual.value,
+    cpd_points: qual.value.cpd_points ?? 18,
+    qualification_number: qual.value.qualification_number || '',
+    certificate_accent_color: qual.value.certificate_accent_color || '',
     prerequisites: Array.isArray(qual.value.prerequisites) ? [...qual.value.prerequisites] : [],
     key_modules: Array.isArray(qual.value.key_modules) ? [...qual.value.key_modules] : [],
     who_should_attend: Array.isArray(qual.value.who_should_attend) ? [...qual.value.who_should_attend] : [],
@@ -813,6 +850,21 @@ onMounted(() => {
 .modal-input:focus, .modal-select:focus, .modal-textarea:focus { border-color: #E31B23; background: #FFFFFF; }
 
 .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+.cert-settings-box {
+  background: #F8FAFC;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.cert-settings-title {
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
+  margin-bottom: 12px;
+}
 
 .list-editor-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .btn-add-sm {

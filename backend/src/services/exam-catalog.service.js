@@ -118,6 +118,17 @@ export class ExamCatalogService {
           }
           console.log('[Auto-Heal] Added enable_proctoring column to exams table.');
         }
+        const extraExamCols = [
+          { name: 'qualification_number', def: 'VARCHAR(100) NULL' },
+          { name: 'qualification_subtitle', def: 'VARCHAR(255) NULL' },
+          { name: 'cpd_points', def: 'INT DEFAULT 18' },
+          { name: 'certificate_accent_color', def: 'VARCHAR(20) NULL' }
+        ];
+        for (const col of extraExamCols) {
+          if (!examColSet.has(col.name)) {
+            await client.query(`ALTER TABLE exams ADD COLUMN ${col.name} ${col.def}`);
+          }
+        }
       } catch (e) {
         console.warn('[Auto-Heal] Error checking exams table columns:', e.message);
       }
@@ -170,16 +181,24 @@ export class ExamCatalogService {
       // 4. Sync any active qualifications from the qualifications table (insert if missing, preserve admin edits)
       try {
         const [quals] = await client.query(`
-          SELECT id, name, slug, short_description 
+          SELECT id, name, slug, subtitle, short_description, qualification_number, cpd_points, certificate_accent_color
           FROM qualifications 
           WHERE is_active = 1 AND deleted_at IS NULL
         `);
         for (const q of quals) {
           const qualExamId = `exam-${q.slug || q.id}`;
           await client.query(`
-            INSERT IGNORE INTO exams (id, name, description, duration_minutes, max_attempts, status)
-            VALUES (?, ?, ?, 60, 1, 'active')
-          `, [qualExamId, q.name, q.short_description || `${q.name} Certification Exam`]);
+            INSERT IGNORE INTO exams (id, name, description, duration_minutes, max_attempts, status, qualification_number, qualification_subtitle, cpd_points, certificate_accent_color)
+            VALUES (?, ?, ?, 60, 1, 'active', ?, ?, ?, ?)
+          `, [
+            qualExamId,
+            q.name,
+            q.short_description || `${q.name} Certification Exam`,
+            q.qualification_number || null,
+            q.subtitle || null,
+            q.cpd_points ?? 18,
+            q.certificate_accent_color || null
+          ]);
         }
       } catch (qualErr) {
         // qualifications table might not be initialized yet
