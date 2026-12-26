@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { pool } from '../db/connection.js';
+import { normalizeHexColor } from './certificate.service.js';
 
 let tableEnsured = false;
 
@@ -18,6 +19,9 @@ export async function ensureLegacyCertificatesTable() {
       center_name VARCHAR(255) DEFAULT 'GSFIN Legacy Registry',
       issued_at DATE NULL,
       status ENUM('active', 'revoked') DEFAULT 'active',
+      qualification_number VARCHAR(100) NULL,
+      cpd_points INT NULL,
+      certificate_accent_color VARCHAR(20) NULL,
       imported_by CHAR(36) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -25,6 +29,18 @@ export async function ensureLegacyCertificatesTable() {
       INDEX idx_legacy_student_name (student_name)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  const extraCols = [
+    'ALTER TABLE legacy_certificates ADD COLUMN qualification_number VARCHAR(100) NULL',
+    'ALTER TABLE legacy_certificates ADD COLUMN cpd_points INT NULL',
+    'ALTER TABLE legacy_certificates ADD COLUMN certificate_accent_color VARCHAR(20) NULL'
+  ];
+  for (const ddl of extraCols) {
+    try {
+      await pool.query(ddl);
+    } catch (_) {}
+  }
+
   tableEnsured = true;
 }
 
@@ -61,6 +77,13 @@ export async function bulkImportLegacyCertificates(rows = [], duplicateMode = 's
       const scoreRaw = raw.score !== undefined && raw.score !== null ? String(raw.score).trim() : '';
       const score = scoreRaw !== '' ? scoreRaw.slice(0, 50) : null;
       const centerName = raw.center_name ? String(raw.center_name).trim().slice(0, 255) : 'GSFIN Legacy Registry';
+      const qualNumRaw = raw.qualification_number ?? raw.qualificationNumber ?? '';
+      const qualificationNumber = String(qualNumRaw).trim() ? String(qualNumRaw).trim().slice(0, 100) : null;
+      const cpdRaw = raw.cpd_points ?? raw.cpdPoints;
+      const cpdPoints = cpdRaw !== undefined && cpdRaw !== null && String(cpdRaw).trim() !== ''
+        ? Math.max(0, parseInt(cpdRaw, 10) || 0)
+        : null;
+      const accentColor = normalizeHexColor(raw.certificate_accent_color ?? raw.accentColor);
 
       if (!studentName || !qualification || !certificateId) {
         summary.errors.push({
@@ -74,15 +97,18 @@ export async function bulkImportLegacyCertificates(rows = [], duplicateMode = 's
       if (duplicateMode === 'update') {
         const [res] = await connection.query(
           `INSERT INTO legacy_certificates (
-            id, certificate_id, student_name, qualification, score, center_name, status, imported_by
-          ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)
+            id, certificate_id, student_name, qualification, score, center_name, status, qualification_number, cpd_points, certificate_accent_color, imported_by
+          ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
             student_name = VALUES(student_name),
             qualification = VALUES(qualification),
             score = VALUES(score),
             center_name = VALUES(center_name),
+            qualification_number = COALESCE(VALUES(qualification_number), qualification_number),
+            cpd_points = COALESCE(VALUES(cpd_points), cpd_points),
+            certificate_accent_color = COALESCE(VALUES(certificate_accent_color), certificate_accent_color),
             imported_by = VALUES(imported_by)`,
-          [uuidv4(), certificateId.slice(0, 120), studentName.slice(0, 255), qualification.slice(0, 500), score, centerName, importedBy]
+          [uuidv4(), certificateId.slice(0, 120), studentName.slice(0, 255), qualification.slice(0, 500), score, centerName, qualificationNumber, cpdPoints, accentColor, importedBy]
         );
         // MySQL affectedRows: 1 = inserted, 2 = updated
         if (res.affectedRows === 1) {
@@ -93,9 +119,9 @@ export async function bulkImportLegacyCertificates(rows = [], duplicateMode = 's
       } else {
         const [res] = await connection.query(
           `INSERT IGNORE INTO legacy_certificates (
-            id, certificate_id, student_name, qualification, score, center_name, status, imported_by
-          ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)`,
-          [uuidv4(), certificateId.slice(0, 120), studentName.slice(0, 255), qualification.slice(0, 500), score, centerName, importedBy]
+            id, certificate_id, student_name, qualification, score, center_name, status, qualification_number, cpd_points, certificate_accent_color, imported_by
+          ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+          [uuidv4(), certificateId.slice(0, 120), studentName.slice(0, 255), qualification.slice(0, 500), score, centerName, qualificationNumber, cpdPoints, accentColor, importedBy]
         );
         if (res.affectedRows === 1) {
           summary.inserted++;

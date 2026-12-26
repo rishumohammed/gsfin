@@ -8,7 +8,7 @@ import { pool } from '../db/connection.js';
 import { authenticateJWT, authorizeRoles } from '../middleware/auth.js';
 import emailService from '../services/email.service.js';
 import { WalletService } from '../services/wallet.service.js';
-import { CertificateService } from '../services/certificate.service.js';
+import { CertificateService, normalizeHexColor } from '../services/certificate.service.js';
 import { ensureLegacyCertificatesTable, bulkImportLegacyCertificates } from '../services/legacy-certificates.service.js';
 import { getFrontendUrl } from '../utils/url-helper.js';
 
@@ -1763,7 +1763,7 @@ router.get('/legacy-certificates', async (req, res) => {
       params
     );
     const [rows] = await pool.query(
-      `SELECT id, certificate_id, student_name, qualification, score, center_name, issued_at, status, created_at
+      `SELECT id, certificate_id, student_name, qualification, score, center_name, issued_at, status, qualification_number, cpd_points, certificate_accent_color, created_at
        FROM legacy_certificates
        ${where}
        ORDER BY created_at DESC, certificate_id ASC
@@ -1820,6 +1820,15 @@ router.put('/legacy-certificates/:id', async (req, res) => {
     const scoreRaw = req.body?.score !== undefined && req.body?.score !== null ? String(req.body.score).trim() : '';
     const score = scoreRaw !== '' ? scoreRaw.slice(0, 50) : null;
     const status = req.body?.status === 'revoked' ? 'revoked' : 'active';
+    const qualNumRaw = req.body?.qualification_number;
+    const qualificationNumber = qualNumRaw !== undefined && qualNumRaw !== null && String(qualNumRaw).trim() !== ''
+      ? String(qualNumRaw).trim().slice(0, 100)
+      : null;
+    const cpdRaw = req.body?.cpd_points;
+    const cpdPoints = cpdRaw !== undefined && cpdRaw !== null && String(cpdRaw).trim() !== ''
+      ? Math.max(0, parseInt(cpdRaw, 10) || 0)
+      : null;
+    const accentColor = normalizeHexColor(req.body?.certificate_accent_color);
 
     if (!certificateId || !studentName || !qualification) {
       return res.status(400).json({ message: 'Certificate ID, Student Name, and Qualification are required.' });
@@ -1827,15 +1836,26 @@ router.put('/legacy-certificates/:id', async (req, res) => {
 
     const [result] = await pool.query(
       `UPDATE legacy_certificates
-       SET certificate_id = ?, student_name = ?, qualification = ?, score = ?, status = ?
+       SET certificate_id = ?, student_name = ?, qualification = ?, score = ?, status = ?,
+           qualification_number = ?, cpd_points = ?, certificate_accent_color = ?
        WHERE id = ?`,
-      [certificateId, studentName, qualification, score, status, id]
+      [certificateId, studentName, qualification, score, status, qualificationNumber, cpdPoints, accentColor, id]
     );
     if (result.affectedRows === 0) {
       return res.status(404).json({ message: 'Legacy certificate not found.' });
     }
 
-    res.json({ id, certificate_id: certificateId, student_name: studentName, qualification, score, status });
+    res.json({
+      id,
+      certificate_id: certificateId,
+      student_name: studentName,
+      qualification,
+      score,
+      status,
+      qualification_number: qualificationNumber,
+      cpd_points: cpdPoints,
+      certificate_accent_color: accentColor
+    });
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ message: 'Another legacy certificate already uses this Certificate ID.' });

@@ -107,6 +107,20 @@
                 </select>
               </div>
             </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">CPD Points Override</label>
+                <input v-model="editLegacyForm.cpd_points" type="number" min="0" max="999" placeholder="Auto from certification" class="table-search-input w-full" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Qualification Number</label>
+                <input v-model="editLegacyForm.qualification_number" type="text" placeholder="Auto (e.g. GBIA7301/3)" class="table-search-input w-full" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Ribbon Color Override (leave blank to auto-match certification)</label>
+              <CertificateAccentColorPicker v-model="editLegacyForm.certificate_accent_color" />
+            </div>
             <div v-if="editLegacyError" class="text-xs font-semibold text-red mt-2">{{ editLegacyError }}</div>
             <div class="d-flex justify-end gap-2 pt-3">
               <button type="button" class="btn-glass" :disabled="savingLegacyEdit" @click="showEditLegacyModal = false">Cancel</button>
@@ -488,6 +502,7 @@ import { useAuthStore } from '@/stores/auth';
 import IssueCertificateModal from '@/components/admin/IssueCertificateModal.vue';
 import LegacyCertImportModal from '@/components/LegacyCertImportModal.vue';
 import AppPagination from '@/components/common/AppPagination.vue';
+import CertificateAccentColorPicker from '@/components/admin/CertificateAccentColorPicker.vue';
 
 definePageMeta({
   layout: 'dashboard',
@@ -522,7 +537,10 @@ const editLegacyForm = ref({
   student_name: '',
   qualification: '',
   score: '',
-  status: 'active'
+  status: 'active',
+  cpd_points: '',
+  qualification_number: '',
+  certificate_accent_color: ''
 });
 const copySuccessId = ref<string | null>(null);
 
@@ -866,7 +884,10 @@ const openEditLegacyModal = (item: any) => {
     student_name: item.student_name || '',
     qualification: item.qualification || '',
     score: item.score || '',
-    status: item.status === 'revoked' ? 'revoked' : 'active'
+    status: item.status === 'revoked' ? 'revoked' : 'active',
+    cpd_points: item.cpd_points !== null && item.cpd_points !== undefined ? String(item.cpd_points) : '',
+    qualification_number: item.qualification_number || '',
+    certificate_accent_color: item.certificate_accent_color || ''
   };
   showEditLegacyModal.value = true;
 };
@@ -881,7 +902,10 @@ const saveLegacyEdit = async () => {
       student_name: editLegacyForm.value.student_name,
       qualification: editLegacyForm.value.qualification,
       score: editLegacyForm.value.score,
-      status: editLegacyForm.value.status
+      status: editLegacyForm.value.status,
+      cpd_points: editLegacyForm.value.cpd_points !== '' ? Number(editLegacyForm.value.cpd_points) : null,
+      qualification_number: editLegacyForm.value.qualification_number || null,
+      certificate_accent_color: editLegacyForm.value.certificate_accent_color || null
     });
     showEditLegacyModal.value = false;
     await loadLegacyCerts();
