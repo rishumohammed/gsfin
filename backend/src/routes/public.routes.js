@@ -388,22 +388,32 @@ router.get('/certificates/verify', async (req, res) => {
     try {
       const [centerCerts] = await pool.query(`
         SELECT 
-          c.id, c.assignment_id, c.issued_at, c.pdf_url,
-          e.name as exam_name,
+          c.id, c.cert_number, c.assignment_id, c.status, c.issued_at, c.pdf_url,
+          COALESCE(e.name, pe.name, 'GSFIN Certification') as exam_name,
           s.name as student_name, s.email as student_email,
           o.name as org_name
         FROM certificates c
         JOIN exam_assignments ea ON c.assignment_id = ea.id
-        JOIN exams e ON ea.exam_id = e.id
+        LEFT JOIN exams e ON ea.exam_id = e.id
+        LEFT JOIN public_exams pe ON ea.exam_id = pe.id
         JOIN students s ON ea.student_id = s.id
-        JOIN batches b ON ea.batch_id = b.id
-        JOIN organizations o ON s.org_id = o.id
-        WHERE c.id = ? OR c.assignment_id = ?
+        LEFT JOIN batches b ON ea.batch_id = b.id
+        LEFT JOIN organizations o ON s.org_id = o.id
+        WHERE c.cert_number = ? OR c.id = ? OR c.assignment_id = ?
         LIMIT 1
-      `, [code, code]);
+      `, [code, code, code]);
 
       if (centerCerts.length > 0) {
         const c = centerCerts[0];
+        if (String(c.status || 'active').toLowerCase() === 'revoked') {
+          return res.status(404).json({
+            valid: false,
+            status: 'revoked',
+            message: 'This certificate credential has been revoked and is no longer valid.'
+          });
+        }
+
+        const certNum = c.cert_number || c.id;
         const issueDate = new Date(c.issued_at).toLocaleDateString('en-US', {
           year: 'numeric',
           month: 'long',
@@ -412,14 +422,14 @@ router.get('/certificates/verify', async (req, res) => {
 
         return res.json({
           valid: true,
-          cert_number: c.id,
+          cert_number: certNum,
           student_name: c.student_name,
           qualification_title: c.exam_name,
           center_name: c.org_name || certConfig.certificate_default_center || 'Authorized Training Center',
           issuing_authority: 'Global Standards for Food Industries (GSFIN)',
           issued_at: issueDate,
           valid_until: computeValidUntil(c.issued_at, certConfig),
-          verify_url: buildVerifyUrl(c.id, certConfig),
+          verify_url: buildVerifyUrl(certNum, certConfig),
           grade: 'Passed (Certified)',
           pdf_url: c.pdf_url,
           config: certConfig,

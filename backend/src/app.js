@@ -91,7 +91,8 @@ const limiter = rateLimit({
 app.use('/api/', limiter);
 
 import mainAdminRoutes, { ensureOrganizationsColumns } from './routes/main-admin.routes.js';
-import subCenterRoutes, { ensureStudentsColumns } from './routes/sub-center.routes.js';
+import subCenterRoutes, { ensureStudentsColumns, ensureCertificatesColumns } from './routes/sub-center.routes.js';
+import { ensureLegacyCertificatesTable } from './services/legacy-certificates.service.js';
 import assignmentSessionRoutes from './routes/assignment-session.routes.js';
 import publicStudentFaceRoutes from './routes/public-student-face.routes.js';
 import { initBatchAutocloseJob } from './jobs/batch-autoclose.job.js';
@@ -175,6 +176,14 @@ ensureActiveAdmin().catch((err) => {
 // Auto-heal students columns if missing
 ensureStudentsColumns().catch((err) => {
   console.error('[Startup] Failed to auto-initialize students columns:', err);
+});
+
+// Auto-heal certificates & legacy_certificates columns if missing
+ensureCertificatesColumns().catch((err) => {
+  console.error('[Startup] Failed to auto-initialize certificates columns:', err);
+});
+ensureLegacyCertificatesTable().catch((err) => {
+  console.error('[Startup] Failed to auto-initialize legacy_certificates table:', err);
 });
 
 // Auto-heal email_templates table and seed default templates if missing
