@@ -80,9 +80,19 @@ function getTintedRibbonPngBuffer(hexColor) {
 }
 
 function formatAwardDate(input) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  if (typeof input === 'string') {
+    const trimmed = input.trim();
+    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (dateOnly) {
+      const mIdx = Number(dateOnly[2]) - 1;
+      if (mIdx >= 0 && mIdx < 12) {
+        return `${dateOnly[3]}/${months[mIdx]}/${dateOnly[1]}`;
+      }
+    }
+  }
   const d = input ? new Date(input) : new Date();
   if (Number.isNaN(d.getTime())) return String(input || '');
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const day = String(d.getDate()).padStart(2, '0');
   return `${day}/${months[d.getMonth()]}/${d.getFullYear()}`;
 }

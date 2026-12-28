@@ -19,7 +19,7 @@
         <div class="legacy-info-bar">
           <div class="info-text">
             <i class="mdi mdi-information-outline"></i>
-            <span>Required CSV columns: <code>student_name,qualification,score,certificate_id</code> (<code>score</code> can be blank)</span>
+            <span>Required CSV columns: <code>student_name,qualification,score,certificate_id</code> (optional: <code>certificate_created_date</code> / <code>issued_at</code>; <code>score</code> can be blank)</span>
           </div>
           <button type="button" class="sample-dl-btn" @click="downloadSampleCsv">
             <i class="mdi mdi-download-outline"></i> Sample CSV
@@ -81,6 +81,7 @@
                 <th>Certificate ID</th>
                 <th>Student Name</th>
                 <th>Qualification</th>
+                <th>Issue Date</th>
                 <th>Score</th>
               </tr>
             </thead>
@@ -89,6 +90,7 @@
                 <td class="mono-cell">{{ row.certificate_id }}</td>
                 <td>{{ row.student_name }}</td>
                 <td>{{ row.qualification }}</td>
+                <td class="mono-cell">{{ row.issued_at || '-' }}</td>
                 <td>{{ row.score || '-' }}</td>
               </tr>
             </tbody>
@@ -209,12 +211,15 @@ function handleFileChange(e: Event) {
         const qualification = String(r.qualification || '').trim();
         const certificateId = String(r.certificate_id || r.cert_number || r.id || '').trim();
         const score = r.score !== undefined && r.score !== null ? String(r.score).trim() : '';
+        const issuedAtRaw = r.certificate_created_date || r.issued_at || r.issue_date || r.issued_date || r.created_date || '';
+        const issuedAt = String(issuedAtRaw).trim();
 
         if (studentName && qualification && certificateId) {
           valid.push({
             student_name: studentName,
             qualification,
             score,
+            issued_at: issuedAt || null,
             certificate_id: certificateId
           });
         } else {
@@ -236,9 +241,9 @@ function handleFileChange(e: Event) {
 
 function downloadSampleCsv() {
   const sample = [
-    'student_name,qualification,score,certificate_id',
-    'Rishu Mohammed,ISO,,01234',
-    'AADHIL P K,GSFIN International Award in ISO 22000:2018 Internal Auditor,,GFQ34112401'
+    'student_name,qualification,score,certificate_created_date,certificate_id',
+    'Rishu Mohammed,ISO,,2024-11-01,01234',
+    'AADHIL P K,GSFIN International Award in ISO 22000:2018 Internal Auditor,,2024-11-25,GFQ34112401'
   ].join('\n');
   const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

@@ -246,7 +246,7 @@ async function lookupCertificateByNumber(code) {
       `SELECT
         certificate_id AS certificate_number,
         COALESCE(status, 'active') AS status,
-        COALESCE(issued_at, created_at) AS award_date,
+        COALESCE(DATE_FORMAT(issued_at, '%Y-%m-%d'), created_at) AS award_date,
         qualification_number,
         cpd_points,
         certificate_accent_color,

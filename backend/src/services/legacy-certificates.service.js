@@ -45,6 +45,46 @@ export async function ensureLegacyCertificatesTable() {
 }
 
 /**
+ * Parse a CSV/API issue date into a MySQL DATE string ('YYYY-MM-DD') or null.
+ * Supports YYYY-MM-DD (including ISO timestamps), DD/MM/YYYY, and DD-MM-YYYY.
+ */
+export function parseLegacyIssueDate(rawVal) {
+  if (rawVal === null || rawVal === undefined) return null;
+  const text = String(rawVal).trim();
+  if (!text) return null;
+
+  let year;
+  let month;
+  let day;
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(text);
+  if (isoMatch) {
+    year = Number(isoMatch[1]);
+    month = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+  } else {
+    const dmyMatch = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/.exec(text);
+    if (!dmyMatch) return null;
+    day = Number(dmyMatch[1]);
+    month = Number(dmyMatch[2]);
+    year = Number(dmyMatch[3]);
+  }
+
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() !== month - 1 ||
+    dt.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
  * Bulk import legacy certificate records without touching students/batches/exams.
  * @param {Array<Object>} rows
  * @param {'skip'|'update'} duplicateMode
@@ -84,6 +124,18 @@ export async function bulkImportLegacyCertificates(rows = [], duplicateMode = 's
         ? Math.max(0, parseInt(cpdRaw, 10) || 0)
         : null;
       const accentColor = normalizeHexColor(raw.certificate_accent_color ?? raw.accentColor);
+      const issuedAtRaw =
+        raw.issued_at ??
+        raw.issuedAt ??
+        raw.certificate_created_date ??
+        raw.certificateCreatedDate ??
+        raw.issue_date ??
+        raw.issueDate ??
+        raw.issued_date ??
+        raw.issuedDate ??
+        raw.created_date ??
+        raw.createdDate;
+      const issuedAt = parseLegacyIssueDate(issuedAtRaw);
 
       if (!studentName || !qualification || !certificateId) {
         summary.errors.push({
@@ -97,18 +149,19 @@ export async function bulkImportLegacyCertificates(rows = [], duplicateMode = 's
       if (duplicateMode === 'update') {
         const [res] = await connection.query(
           `INSERT INTO legacy_certificates (
-            id, certificate_id, student_name, qualification, score, center_name, status, qualification_number, cpd_points, certificate_accent_color, imported_by
-          ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
+            id, certificate_id, student_name, qualification, score, center_name, issued_at, status, qualification_number, cpd_points, certificate_accent_color, imported_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
             student_name = VALUES(student_name),
             qualification = VALUES(qualification),
             score = VALUES(score),
             center_name = VALUES(center_name),
+            issued_at = COALESCE(VALUES(issued_at), issued_at),
             qualification_number = COALESCE(VALUES(qualification_number), qualification_number),
             cpd_points = COALESCE(VALUES(cpd_points), cpd_points),
             certificate_accent_color = COALESCE(VALUES(certificate_accent_color), certificate_accent_color),
             imported_by = VALUES(imported_by)`,
-          [uuidv4(), certificateId.slice(0, 120), studentName.slice(0, 255), qualification.slice(0, 500), score, centerName, qualificationNumber, cpdPoints, accentColor, importedBy]
+          [uuidv4(), certificateId.slice(0, 120), studentName.slice(0, 255), qualification.slice(0, 500), score, centerName, issuedAt, qualificationNumber, cpdPoints, accentColor, importedBy]
         );
         // MySQL affectedRows: 1 = inserted, 2 = updated
         if (res.affectedRows === 1) {
@@ -119,9 +172,9 @@ export async function bulkImportLegacyCertificates(rows = [], duplicateMode = 's
       } else {
         const [res] = await connection.query(
           `INSERT IGNORE INTO legacy_certificates (
-            id, certificate_id, student_name, qualification, score, center_name, status, qualification_number, cpd_points, certificate_accent_color, imported_by
-          ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
-          [uuidv4(), certificateId.slice(0, 120), studentName.slice(0, 255), qualification.slice(0, 500), score, centerName, qualificationNumber, cpdPoints, accentColor, importedBy]
+            id, certificate_id, student_name, qualification, score, center_name, issued_at, status, qualification_number, cpd_points, certificate_accent_color, imported_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+          [uuidv4(), certificateId.slice(0, 120), studentName.slice(0, 255), qualification.slice(0, 500), score, centerName, issuedAt, qualificationNumber, cpdPoints, accentColor, importedBy]
         );
         if (res.affectedRows === 1) {
           summary.inserted++;

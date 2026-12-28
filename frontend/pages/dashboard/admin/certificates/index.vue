@@ -100,12 +100,16 @@
                 <input v-model="editLegacyForm.score" type="text" placeholder="Optional" class="table-search-input w-full" />
               </div>
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
-                <select v-model="editLegacyForm.status" class="table-select-filter w-full">
-                  <option value="active">Active</option>
-                  <option value="revoked">Revoked</option>
-                </select>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Issue Date</label>
+                <input v-model="editLegacyForm.issued_at" type="date" class="table-search-input w-full" />
               </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+              <select v-model="editLegacyForm.status" class="table-select-filter w-full">
+                <option value="active">Active</option>
+                <option value="revoked">Revoked</option>
+              </select>
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
@@ -397,6 +401,7 @@
                 <th>Certificate ID</th>
                 <th>Student Name</th>
                 <th>Qualification</th>
+                <th>Issue Date</th>
                 <th>Score</th>
                 <th>Status</th>
                 <th class="text-right">Actions</th>
@@ -404,12 +409,12 @@
             </thead>
             <tbody>
               <tr v-if="legacyLoading">
-                <td colspan="6" class="text-center py-10 text-slate-500 font-medium">
+                <td colspan="7" class="text-center py-10 text-slate-500 font-medium">
                   <span class="spinner-sm-red"></span> Loading Legacy Certificates...
                 </td>
               </tr>
               <tr v-else-if="legacyCerts.length === 0">
-                <td colspan="6" class="text-center py-12 text-slate-500">
+                <td colspan="7" class="text-center py-12 text-slate-500">
                   <i class="mdi mdi-archive-outline text-4xl block mb-2 text-slate-400"></i>
                   <div class="font-semibold text-slate-700">No Legacy Certificates Found</div>
                   <div class="text-xs text-slate-400 mt-1">
@@ -437,6 +442,9 @@
                 </td>
                 <td>
                   <div class="font-medium text-slate-700 text-sm">{{ item.qualification }}</div>
+                </td>
+                <td class="text-slate-600 text-sm font-medium">
+                  {{ formatLegacyDate(item.issued_at) }}
                 </td>
                 <td class="text-slate-600 text-sm font-medium">
                   {{ item.score || '-' }}
@@ -537,6 +545,7 @@ const editLegacyForm = ref({
   student_name: '',
   qualification: '',
   score: '',
+  issued_at: '',
   status: 'active',
   cpd_points: '',
   qualification_number: '',
@@ -876,6 +885,32 @@ const onLegacyImported = () => {
   loadLegacyCerts();
 };
 
+const toDateInputValue = (val: any) => {
+  if (!val) return '';
+  if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim())) {
+    return val.trim();
+  }
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const formatLegacyDate = (val: any) => {
+  const iso = toDateInputValue(val);
+  if (!iso) return '-';
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC'
+  });
+};
+
 const openEditLegacyModal = (item: any) => {
   editLegacyError.value = '';
   editLegacyForm.value = {
@@ -884,6 +919,7 @@ const openEditLegacyModal = (item: any) => {
     student_name: item.student_name || '',
     qualification: item.qualification || '',
     score: item.score || '',
+    issued_at: toDateInputValue(item.issued_at),
     status: item.status === 'revoked' ? 'revoked' : 'active',
     cpd_points: item.cpd_points !== null && item.cpd_points !== undefined ? String(item.cpd_points) : '',
     qualification_number: item.qualification_number || '',
@@ -902,6 +938,7 @@ const saveLegacyEdit = async () => {
       student_name: editLegacyForm.value.student_name,
       qualification: editLegacyForm.value.qualification,
       score: editLegacyForm.value.score,
+      issued_at: editLegacyForm.value.issued_at || null,
       status: editLegacyForm.value.status,
       cpd_points: editLegacyForm.value.cpd_points !== '' ? Number(editLegacyForm.value.cpd_points) : null,
       qualification_number: editLegacyForm.value.qualification_number || null,
